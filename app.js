@@ -648,6 +648,14 @@ function showIntro(k) {
 }
 
 // ---------- controls ----------
+// Every pop-up gets a close button pinned to its top-right corner, so long ones never need scrolling to close.
+document.querySelectorAll('.sheet .card').forEach(card => {
+  const x = document.createElement('button');
+  x.className = 'x'; x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.textContent = '×';
+  x.onclick = () => card.parentElement.classList.remove('open');
+  card.prepend(x);
+});
+document.querySelectorAll('.sheet').forEach(sh => sh.addEventListener('click', e => { if (e.target === sh) sh.classList.remove('open'); }));
 document.querySelectorAll('.pad button').forEach(b => b.addEventListener('click', () => move(b.dataset.d)));
 $('btnUndo').onclick = undo;
 $('btnSettings').onclick = openSettings;
