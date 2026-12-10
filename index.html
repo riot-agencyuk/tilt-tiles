@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tilt Tiles</title>
+<meta name="claude:search" content="Tilt Tiles is a sliding-tile puzzle game played on a wooden tray. Tilt the board and every tile slides until it hits something; same-coloured tiles that bump together merge, and ice blocks stay put until a matching tile thaws them. Merge each colour into one tile within the tilt limit across two worlds of levels, plus a daily puzzle with a streak calendar and rewards. Similar to ice-sliding and tilt-maze puzzles.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a cheerful pocket puzzle, toy-like but tidy
+   IDEA a wooden tilt tray toy: walnut frame, pegs, glossy candy tiles sliding in grooves
+   PICTURE the tray itself, large, tipping in 3D toward each tilt
+   COLOUR sunflower ground, walnut tray, candy red/blue/mint/violet tiles, grey stones, pale ice
+   TYPE Fredoka display + Nunito text
+   LAYOUT one column: slim header, goal chips, tray, controls; same on phone */
+:root{color-scheme:light dark;--bg:light-dark(#ffc93c,#1e150c);--ink:light-dark(#2b1a0e,#ffe9b8);--soft:light-dark(#7a5212,#c9a86a);--panel:light-dark(#ffe08a,#2e2113);--edge:light-dark(#e0a420,#4a361d);--gold:light-dark(#c96a00,#ffb547);--wood:#6a3d22;--wood2:#8a5530;--slot:#3b2213;--peg:#a26a3c;--ice:#cfefff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip;-webkit-user-select:none;user-select:none;touch-action:none}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.app{max-width:560px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-left,0px)) 20px;display:flex;flex-direction:column;gap:12px;min-height:100%}
+header{display:flex;align-items:center;gap:8px}
+h1{font:700 34px/1.05 Fredoka,system-ui,sans-serif;letter-spacing:-.02em;margin:0;flex:1}
+h1 small{display:block;font:600 16px/1.3 Nunito,sans-serif;letter-spacing:0;color:var(--soft)}
+.pill{border:2px solid var(--edge);background:var(--panel);border-radius:14px;min-height:44px;padding:6px 14px;font-weight:800;white-space:nowrap}
+.pill svg{width:18px;height:18px;vertical-align:-3px;margin-right:2px}
+.hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.goal{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel);border:2px solid var(--edge);border-radius:99px;padding:3px 10px 3px 4px;font-weight:800;white-space:nowrap}
+.chip i{width:22px;height:22px;border-radius:7px;display:block}
+.chip.done{opacity:.55}
+.chip.plain{padding:3px 12px}
+.moves{font:600 20px/1 Fredoka,sans-serif;white-space:nowrap}
+.moves b{font-size:28px}
+.stage{perspective:900px;padding:6px 4px 14px}
+.tray{position:relative;background:linear-gradient(160deg,var(--wood2),var(--wood));border-radius:22px;padding:14px;box-shadow:inset 0 2px 0 #ffffff33,inset 0 -4px 0 #00000040,0 14px 0 -4px #3a1f0f,0 18px 24px #00000035;transition:transform .22s cubic-bezier(.3,.7,.3,1);transform-style:preserve-3d}
+.tray.icy{background:linear-gradient(160deg,#9cc7dc,#5f8fa8);box-shadow:inset 0 2px 0 #ffffff55,inset 0 -4px 0 #00000030,0 14px 0 -4px #36586a,0 18px 24px #00000035}
+.grid{position:relative;aspect-ratio:1;background:var(--slot);border-radius:12px;box-shadow:inset 0 4px 10px #000a}
+.icy .grid{background:#24394a}
+.cell,.tile,.wallbox{position:absolute;left:0;top:0}
+.cell{border:1px solid #ffffff0d}
+.wall{width:60%;height:60%;margin:20%;background:radial-gradient(circle at 40% 35%,#c48a52,var(--peg) 55%,#6e4221);border-radius:50%;box-shadow:inset 0 -3px 0 #0004,0 3px 0 #2a160a}
+.tile{transition:transform .17s cubic-bezier(.55,0,.8,.5),opacity .17s;will-change:transform}
+.tile .face{position:absolute;inset:7%;border-radius:22%;background:linear-gradient(160deg,color-mix(in srgb,var(--c) 70%,#fff),var(--c) 45%,color-mix(in srgb,var(--c) 75%,#000));box-shadow:inset 0 2px 0 #fff8,inset 0 -4px 0 #0003,0 4px 0 color-mix(in srgb,var(--c) 55%,#000),0 6px 8px #0006;display:grid;place-items:center;transition:transform .15s}
+.tile.stone .face{border-radius:34%;background:radial-gradient(circle at 35% 30%,#d8d2cc,#9a938c 55%,#6d6660);box-shadow:inset 0 -4px 0 #0003,0 4px 0 #4d4742,0 6px 8px #0006}
+.tile .frost{position:absolute;inset:2%;border-radius:20%;border:3px solid #eafaffee;background:linear-gradient(135deg,#ffffffb0 0 18%,#d6f3ff66 18% 34%,#ffffff40 34% 46%,#c4ecff70 46% 100%);box-shadow:inset 0 0 10px #ffffffaa,0 0 0 1px #7fc4e6;opacity:0;transform:scale(1.12);transition:opacity .25s,transform .25s;pointer-events:none}
+.tile.ice .frost{opacity:1;transform:none}
+.tile.gone{opacity:0}
+.tile.gone .face{transform:scale(.4)}
+.tile.pop .face{animation:pop .28s}
+@keyframes pop{40%{transform:scale(1.14)}}
+.pips{display:flex;flex-wrap:wrap;gap:3px;justify-content:center;width:60%}
+.pips span{width:7px;height:7px;border-radius:50%;background:#fffd;box-shadow:0 1px 0 #0003}
+.pad{display:grid;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(2,52px);gap:6px;justify-content:center}
+.pad button{border:2px solid var(--edge);background:var(--panel);border-radius:14px;font-size:24px;font-weight:800}
+.pad button:active{transform:translateY(2px)}
+.pad .u{grid-column:2}.pad .l{grid-row:2;grid-column:1}.pad .d{grid-row:2;grid-column:2}.pad .r{grid-row:2;grid-column:3}
+.tools{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.tools .pill{flex:1;max-width:150px}
+.hint-on{animation:hint 1s infinite}
+@keyframes hint{50%{background:var(--ink);color:var(--bg)}}
+.note{text-align:center;color:var(--soft);font-weight:700;margin:0;min-height:1.5em}
+.sheet{position:fixed;inset:0;background:#0007;display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
+.sheet.open{display:flex}
+.card{background:var(--bg);border:3px solid var(--edge);border-radius:22px;padding:20px;width:min(480px,100%);max-height:92%;overflow:auto;text-align:center}
+.card h2{font:700 32px/1.05 Fredoka,sans-serif;margin:0 0 8px}
+.card h3{font:600 20px/1.2 Fredoka,sans-serif;margin:18px 0 8px;text-align:left}
+.card p{margin:0 0 14px}
+.stars{font-size:40px;letter-spacing:6px;color:var(--gold)}
+.stars .off{color:#0003}
+.row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.row .pill{min-width:120px}
+.go{background:var(--ink)!important;color:var(--bg);border-color:var(--ink)!important}
+.tabs{display:flex;gap:6px;justify-content:center;margin-bottom:8px}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.levels{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:12px 0}
+.levels button{aspect-ratio:1;border-radius:14px;border:2px solid var(--edge);background:var(--panel);font:600 20px/1 Fredoka,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.levels button small{font-size:11px;color:var(--gold);letter-spacing:1px;min-height:12px}
+.levels button:disabled{opacity:.35;cursor:default}
+.levels button.cur{border-color:var(--ink)}
+.gate{background:var(--panel);border:2px dashed var(--edge);border-radius:16px;padding:14px;margin:12px 0;font-weight:700}
+.bar{height:12px;border-radius:99px;background:color-mix(in srgb,var(--ink) 15%,transparent);overflow:hidden;margin:8px 0 4px}
+.bar i{display:block;height:100%;background:var(--gold);border-radius:99px}
+.streak{display:flex;gap:14px;align-items:center;text-align:left;background:var(--panel);border:2px solid var(--edge);border-radius:18px;padding:12px 14px}
+.flame{flex:none;width:78px;text-align:center}
+.flame b{display:block;font:700 46px/1 Fredoka,sans-serif;color:var(--gold)}
+.flame small{font-weight:800;font-size:13px}
+.streak .txt{flex:1}
+.streak small{color:var(--soft);font-weight:700}
+.bank{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin:10px 0 4px}
+.calhead{display:flex;align-items:center;justify-content:space-between;margin-top:14px}
+.calhead b{font:600 20px/1 Fredoka,sans-serif}
+.calhead button{width:44px;height:44px;border-radius:12px;border:2px solid var(--edge);background:var(--panel);font-weight:800}
+.calhead button:disabled{opacity:.3}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:8px}
+.cal span{font-size:13px;font-weight:800;color:var(--soft)}
+.cal button{aspect-ratio:1;border-radius:10px;border:2px solid transparent;background:transparent;font-weight:800;font-size:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1;padding:0}
+.cal button small{font-size:9px;color:var(--gold);letter-spacing:.5px;min-height:10px}
+.cal .miss{border:2px dashed var(--edge)}
+.cal .late{background:var(--panel);border-color:var(--edge)}
+.cal .on{background:var(--ink);color:var(--bg)}
+.cal .on small{color:#ffc93c}
+.cal .frz{background:var(--ice);color:#1d4a63;border-color:#7fc4e6}
+.cal .today{box-shadow:0 0 0 3px var(--gold)}
+.cal button:disabled{opacity:.3;cursor:default}
+.legend{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;font-size:13px;font-weight:700;color:var(--soft);margin:8px 0 0}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:4px;vertical-align:-1px;margin-right:4px}
+.miles{list-style:none;padding:0;margin:0;text-align:left;display:grid;gap:6px}
+.miles li{display:flex;gap:10px;align-items:center;background:var(--panel);border:2px solid var(--edge);border-radius:12px;padding:8px 12px}
+.miles li b{flex:none;width:62px;font:600 18px/1 Fredoka,sans-serif}
+.miles li.got{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.miles li span{flex:1}
+.miles li small{display:block;opacity:.75;font-weight:700}
+.reward{background:var(--panel);border:2px solid var(--edge);border-radius:14px;padding:10px;margin:0 0 14px;font-weight:700}
+.reward b{font:700 26px/1 Fredoka,sans-serif;color:var(--gold)}
+.demo{display:flex;gap:10px;justify-content:center;align-items:center;margin:6px 0 14px;font:700 26px/1 Fredoka,sans-serif}
+.demo .tile{position:relative;width:64px;height:64px;display:inline-block}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(120px);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:14px;font-weight:800;transition:transform .3s;z-index:9;max-width:90%;text-align:center}
+.toast.show{transform:translateX(-50%)}
+@media(prefers-reduced-motion:reduce){.tray,.tile,.tile .face,.frost,.toast{transition:none}.tile.pop .face,.hint-on{animation:none}}
+@media(max-width:400px){h1{font-size:28px}.pad{grid-template-columns:repeat(3,56px)}.pill{padding:6px 10px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Tilt Tiles<small id="lvlname">Level 1</small></h1>
+    <button class="pill" id="btnDailyOpen" aria-label="Daily tilt and streak"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2c1 3.5 5 6 5 11a5 5 0 0 1-10 0c0-2.2 1-3.8 2.3-5 .2 1.8 1 3 2.2 3.3C11 8.8 11.2 5 12 2z"/></svg><span id="streakNum">0</span></button>
+    <button class="pill" id="btnLevels">Levels</button>
+  </header>
+  <div class="hud">
+    <div class="goal" id="goal" aria-label="Tiles left per colour"></div>
+    <div class="moves" aria-live="polite"><b id="left">0</b> tilts left</div>
+  </div>
+  <div class="stage"><div class="tray" id="tray"><div class="grid" id="grid"></div></div></div>
+  <p class="note" id="note"></p>
+  <div class="pad" aria-label="Tilt the board">
+    <button class="u" data-d="up" aria-label="Tilt up">↑</button>
+    <button class="l" data-d="left" aria-label="Tilt left">←</button>
+    <button class="d" data-d="down" aria-label="Tilt down">↓</button>
+    <button class="r" data-d="right" aria-label="Tilt right">→</button>
+  </div>
+  <div class="tools">
+    <button class="pill" id="btnUndo">Undo</button>
+    <button class="pill" id="btnReset">Restart</button>
+    <button class="pill" id="btnHint">Hint</button>
+  </div>
+</div>
+
+<div class="sheet" id="sheetWin" role="dialog" aria-modal="true" aria-labelledby="winTitle"><div class="card">
+  <h2 id="winTitle">Solved!</h2><div class="stars" id="winStars"></div><p id="winText"></p><div id="winReward"></div>
+  <div class="row"><button class="pill" id="btnAgain">Replay</button><button class="pill go" id="btnNext">Next level</button></div>
+</div></div>
+
+<div class="sheet" id="sheetLose" role="dialog" aria-modal="true" aria-labelledby="loseTitle"><div class="card">
+  <h2 id="loseTitle">Out of tilts</h2><p>So close. Undo a few tilts or start the tray again.</p>
+  <div class="row"><button class="pill" id="btnLoseUndo">Undo</button><button class="pill go" id="btnLoseReset">Restart</button></div>
+</div></div>
+
+<div class="sheet" id="sheetLevels" role="dialog" aria-modal="true" aria-labelledby="lvTitle"><div class="card">
+  <h2 id="lvTitle">Levels</h2>
+  <div class="tabs" id="worldTabs" role="tablist"></div>
+  <p id="lvTotal"></p>
+  <div id="levelBody"></div>
+  <div class="row"><button class="pill" id="btnCloseLevels">Close</button></div>
+</div></div>
+
+<div class="sheet" id="sheetDaily" role="dialog" aria-modal="true" aria-labelledby="dTitle"><div class="card">
+  <h2 id="dTitle">Daily tilt</h2>
+  <p>One new tray a day for everyone. Gentle on Monday, toughest at the weekend.</p>
+  <div id="streakBox"></div>
+  <div class="row" style="margin-top:12px"><button class="pill go" id="btnPlayToday">Play today’s tilt</button></div>
+  <div class="calhead"><button id="calPrev" aria-label="Previous month">‹</button><b id="calMonth"></b><button id="calNext" aria-label="Next month">›</button></div>
+  <div class="cal" id="cal"></div>
+  <div class="legend"><span><i style="background:var(--ink)"></i>On the day</span><span><i style="background:var(--panel);border:2px solid var(--edge)"></i>Caught up</span><span><i style="background:var(--ice)"></i>Freeze</span><span><i style="border:2px dashed var(--edge)"></i>Missed</span></div>
+  <p style="font-size:14px;color:var(--soft);margin-top:10px">Missed a day? Play it from the calendar to fill it in. Only puzzles finished on the day count toward your streak; a streak freeze covers a missed day for you.</p>
+  <h3>Streak rewards</h3>
+  <ol class="miles" id="miles"></ol>
+  <div class="row" style="margin-top:14px"><button class="pill" id="btnCloseDaily">Close</button></div>
+</div></div>
+
+<div class="sheet" id="sheetIntro" role="dialog" aria-modal="true" aria-labelledby="introTitle"><div class="card">
+  <h2 id="introTitle">New: ice blocks</h2>
+  <div class="demo" id="introDemo"></div>
+  <p id="introText"></p>
+  <div class="row"><button class="pill go" id="btnIntroOk">Got it</button></div>
+</div></div>
+
+<div class="toast" id="toast" role="status"></div>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

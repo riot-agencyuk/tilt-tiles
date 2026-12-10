@@ -1,0 +1,37 @@
+# Tilt Tiles
+
+Tilt the wooden tray and every tile slides until it hits something. Two tiles of the same colour that bump together merge. Get each colour down to one tile before you run out of tilts.
+
+## Play
+Open `index.html` in a browser. Swipe, use the arrow keys / WASD, or the arrow buttons. `Z` undoes, `R` restarts. Progress is saved in the browser.
+
+## What's inside
+- **Worlds** (each adds one new piece; open with stars):
+  - **Workshop** (30 levels): wooden pegs that never move, grey stones that slide but never merge.
+  - **Ice rink** (30 levels, needs 60 stars and Workshop finished): ice blocks never slide; a matching tile that bumps one merges and thaws it.
+- **Stars:** 3 for the fewest possible tilts, 2 for one extra, 1 otherwise. A hint caps the level at 2.
+- **Daily tilt:** one board per date for everyone, gentle on Monday, toughest at the weekend (weekends use ice).
+  Calendar for this month and last; missed days can be caught up but only on-the-day wins count toward the streak.
+- **Streak rewards** (same model as Tenfold): milestones at 3, 7, 14, 30, 60, 100 and 365 days give badges, bonus hints, extra daily hints and streak freezes. A freeze covers a missed day automatically.
+- **Hints:** 3 free a day (more with a long streak), expiring at midnight, plus banked bonus hints from rewards.
+
+## Files
+- `core.js` – rules, solver, worlds, level and daily generation (no DOM; runs in Node)
+- `app.js` – screens, game loop, streak and rewards
+- `index.html` – layout and styles
+- `tools/simulate.js` – rule checks, then generates every level and two weeks of dailies and replays each solution: `node tools/simulate.js`
+
+## Roadmap
+1. ~~Daily streak and calendar~~
+2. ~~World 2 (ice) and star gates~~
+3. Weekly tray and leaderboard (fewest tilts, like golf)
+4. Tray skins, tile sets and a sticker book
+5. More worlds: paint shop, trapdoors, locks, portals, one-way arrows, then mixed rules and an endless workshop
+6. Phone apps (Capacitor, like Tenfold) with real gyroscope tilt
+
+## Game ideas list
+1. Tilt Tiles (this repo)
+2. Word Ladder Trails
+3. Pipe Garden
+4. Balance Scales
+5. Shade the Map
