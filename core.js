@@ -170,7 +170,19 @@
     return lv;
   }
 
-  var api = { STONE: STONE, DIRS: DIR_KEYS, WORLDS: WORLDS, LEVELS: LEVELS, worldOf: worldOf,
+  // Weekly tray: one big board per week (key = that Monday's date), played for the
+  // fewest tilts. Generous limit so everyone can finish; the par is the target.
+  function weekKey(d) { var m = new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7);
+    return m.getFullYear() + '-' + String(m.getMonth() + 1).padStart(2, '0') + '-' + String(m.getDate()).padStart(2, '0'); }
+  function weekly(wk) {
+    var seed = Number(wk.replace(/-/g, '')), p = plan(54 + seed % 4);
+    p.w = p.h = 6; p.target = 11;
+    var lv = fromPlan(p, seed * 31 + 5, 5);
+    lv.weekly = wk; lv.world = 'weekly';
+    return lv;
+  }
+
+  var api = { weekKey: weekKey, weekly: weekly, STONE: STONE, DIRS: DIR_KEYS, WORLDS: WORLDS, LEVELS: LEVELS, worldOf: worldOf,
     tilt: tilt, solved: solved, solve: solve, plan: plan, generate: generate, daily: daily };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TiltCore = api;
 })(this);

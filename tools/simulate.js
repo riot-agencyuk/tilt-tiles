@@ -39,4 +39,8 @@ for (let k = 0; k < 14; k++) {
   const lv = T.daily(s); check(lv, 'daily ' + s); days.push(lv.par);
 }
 console.log('Daily     par (Mon→Sun ×2):', days.join(' '));
+const wks = [];
+for (let k = 0; k < 6; k++) { const t = Date.now(), wk = T.weekKey(new Date(2026, 11, 7 + 7 * k)); const lv = T.weekly(wk); check(lv, 'weekly ' + wk); wks.push(wk.slice(5) + ':' + lv.par + '(' + (Date.now() - t) + 'ms)'); }
+assert(T.weekKey(new Date(2026, 11, 13)) === '2026-12-07' && T.weekKey(new Date(2026, 11, 14)) === '2026-12-14', 'week starts Monday');
+console.log('Weekly    par:', wks.join(' '));
 console.log('Done in', Date.now() - t0, 'ms', process.exitCode ? '— with failures' : '— all good');

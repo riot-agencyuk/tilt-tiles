@@ -13,7 +13,7 @@ function fill() {
   S.stars = S.stars || {}; S.cur = S.cur || 0; S.daily = S.daily || {};
   S.ontime = S.ontime || {}; S.frozen = S.frozen || {}; S.freezes = S.freezes || 0;
   S.claimed = S.claimed || {}; S.badges = S.badges || []; S.bank = S.bank || 0;
-  S.hintDay = S.hintDay || { d: '', used: 0 }; S.seen = S.seen || {};
+  S.hintDay = S.hintDay || { d: '', used: 0 }; S.seen = S.seen || {}; S.weekly = S.weekly || {};
 }
 fill();
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
@@ -91,7 +91,8 @@ function spendHint() {
 
 // ---------- levels ----------
 const cache = {};
-const getLevel = id => cache[id] || (cache[id] = typeof id === 'number' ? T.generate(id) : T.daily(id));
+const getLevel = id => cache[id] || (cache[id] = Object.assign(typeof id === 'number' ? T.generate(id) : id.startsWith('w:') ? T.weekly(id.slice(2)) : T.daily(id), { id }));
+const isLevel = () => typeof lv.id === 'number';
 const totalStars = () => Object.values(S.stars).reduce((a, b) => a + b, 0);
 const worldOpen = w => totalStars() >= w.gate && (w.first === 0 || !!S.stars[w.first - 1]);
 const levelOpen = i => { const w = T.worldOf(i); return worldOpen(w) && (i === w.first || !!S.stars[i - 1]); };
@@ -100,17 +101,19 @@ let lv, tiles, hist, over, hinted, busy = false;
 
 function load(id) {
   lv = getLevel(id); tiles = clone(lv.tiles); hist = []; over = false; hinted = false;
-  if (!lv.daily) { S.cur = id; store(); }
+  if (typeof id === 'number') { S.cur = id; store(); }
   const w = T.worldOf(lv.index || 0);
-  $('lvlname').textContent = lv.daily
+  const short = ds => parse(ds).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  $('lvlname').textContent = lv.weekly ? 'Weekly tray · week of ' + short(lv.weekly) : lv.daily
     ? 'Daily tilt · ' + parse(lv.daily).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })
     : w.name + ' · level ' + (lv.index - w.first + 1);
   $('tray').classList.toggle('icy', !!lv.hasIce);
   build(); draw(); updateHeader();
-  note(lv.hasIce ? 'Ice blocks never slide. Bump a matching tile into one to thaw it.' : 'Swipe, or use the arrows. Merge each colour into one tile.');
+  if (lv.weekly) note('Weekly tray: fewest tilts wins. No hints on this one.');
+  else note(lv.hasIce ? 'Ice blocks never slide. Bump a matching tile into one to thaw it.' : 'Swipe, or use the arrows. Merge each colour into one tile.');
   if (lv.hasIce && !S.seen.ice) { S.seen.ice = 1; store(); showIntro(); }
   // warm up the next level in the background so it opens instantly
-  if (!lv.daily && lv.index + 1 < T.LEVELS) setTimeout(() => getLevel(lv.index + 1), 700);
+  if (isLevel() && lv.index + 1 < T.LEVELS) setTimeout(() => getLevel(lv.index + 1), 700);
 }
 
 const tileHtml = (t, pct) => `<div class="tile${t.c === T.STONE ? ' stone' : ''}${t.f ? ' ice' : ''}" id="t${t.id}" style="width:${pct};height:${pct};--c:${COLORS[t.c] || '#999'}"><div class="face"></div><div class="frost"></div></div>`;
@@ -151,7 +154,8 @@ function draw(merges) {
 
 function updateHeader() {
   $('streakNum').textContent = streak();
-  $('btnHint').textContent = 'Hint (' + hintsLeft() + ')';
+  $('btnHint').textContent = lv && lv.weekly ? 'No hints' : 'Hint (' + hintsLeft() + ')';
+  $('btnHint').disabled = !!(lv && lv.weekly);
 }
 function note(s) { $('note').textContent = s; }
 let toastTimer;
@@ -182,7 +186,15 @@ function starsFor(used) { const s = used <= lv.par ? 3 : used <= lv.par + 1 ? 2 
 function win() {
   const used = hist.length, s = starsFor(used);
   let reward = '';
-  if (lv.daily) {
+  if (lv.weekly) {
+    const w = S.weekly[lv.weekly] || {}, first = !w.best, better = !w.best || used < w.best;
+    if (better) w.best = used;
+    if (first) { S.bank += 2; reward = '<div class="reward">First finish this week: +2 bonus hints</div>'; }
+    if (used <= lv.par && !w.par) { w.par = 1; S.freezes = Math.min(MAX_FREEZES, S.freezes + 1); reward += '<div class="reward">Par! You matched the best possible: +1 streak freeze</div>'; }
+    if (better && !first) reward += `<div class="reward"><b>New best!</b> ${plural(used, 'tilt')}</div>`;
+    S.weekly[lv.weekly] = w;
+    if (better) pushScore();
+  } else if (lv.daily) {
     S.daily[lv.daily] = Math.max(S.daily[lv.daily] || 0, s);
     if (lv.daily === today() && !S.ontime[lv.daily]) {
       applyFreezes(); S.ontime[lv.daily] = 1;
@@ -201,8 +213,8 @@ function win() {
   $('winStars').innerHTML = [0, 1, 2].map(i => `<span class="${i < s ? '' : 'off'}">★</span>`).join('');
   $('winText').textContent = `${plural(used, 'tilt')} · best possible is ${lv.par}${hinted ? ' · hint used' : ''}`;
   $('winReward').innerHTML = reward;
-  const next = lv.daily ? null : lv.index + 1;
-  $('btnNext').textContent = lv.daily ? 'Calendar' : next < T.LEVELS && levelOpen(next) ? 'Next level' : 'Levels';
+  const next = isLevel() ? lv.index + 1 : null;
+  $('btnNext').textContent = lv.weekly ? 'Leaderboard' : lv.daily ? 'Calendar' : next < T.LEVELS && levelOpen(next) ? 'Next level' : 'Levels';
   openSheet('sheetWin');
 }
 
@@ -211,9 +223,9 @@ function undo() {
   closeSheet('sheetLose');
   tiles = hist.pop(); over = false; draw(); note('Undone.');
 }
-function restart() { closeSheet('sheetLose'); closeSheet('sheetWin'); load(lv.daily || lv.index); }
+function restart() { closeSheet('sheetLose'); closeSheet('sheetWin'); load(lv.id); }
 function hint() {
-  if (over) return;
+  if (over || lv.weekly) return;
   if (!hintsLeft()) { note('No hints left today. New ones arrive at midnight.'); return; }
   const sol = T.solve(lv, tiles, 14, 80000);
   if (!sol) { note('No way out from here. Try Undo.'); return; }
@@ -225,7 +237,7 @@ function hint() {
 // ---------- levels sheet ----------
 let tabWorld = 0;
 function openLevels() {
-  tabWorld = T.WORLDS.indexOf(T.worldOf(lv.daily ? S.cur : lv.index));
+  tabWorld = T.WORLDS.indexOf(T.worldOf(isLevel() ? lv.index : S.cur));
   renderLevels(); openSheet('sheetLevels');
 }
 function renderLevels() {
@@ -239,7 +251,7 @@ function renderLevels() {
     const prevDone = !!S.stars[w.first - 1];
     body = `<div class="gate">${need ? `Collect ${plural(need, 'more star')} to open the ${w.name}.` : ''}${need && !prevDone ? '<br>' : ''}${!prevDone ? 'Finish the last level of the world before it.' : ''}<div class="bar"><i style="width:${pct}%"></i></div><small>${total} / ${w.gate} stars</small></div>`;
   }
-  const cur = lv.daily ? -1 : lv.index;
+  const cur = isLevel() ? lv.index : -1;
   body += '<div class="levels">' + Array.from({ length: w.count }, (_, k) => {
     const i = w.first + k, s = S.stars[i] || 0;
     return `<button data-i="${i}" class="${i === cur ? 'cur' : ''}" ${levelOpen(i) ? '' : 'disabled'} aria-label="Level ${k + 1}${s ? ', ' + s + ' stars' : ''}">${k + 1}<small>${'★'.repeat(s)}</small></button>`;
@@ -283,6 +295,62 @@ function renderDaily() {
   $('miles').innerHTML = MILESTONES.map(m => `<li class="${n >= m.d ? 'got' : ''}"><b>${m.d} days</b><span>${m.badge}<small>${rewardText(m)}</small></span>${S.badges.includes(m.badge) ? '✓' : ''}</li>`).join('');
 }
 
+// ---------- weekly tray and leaderboard (shared with everyone the game is shared with) ----------
+// One doc per player at lb/<id>: { wk, tilts, at }. Only this week's rows are shown.
+let DB = null, USER = null, ME = null, writing = Promise.resolve();
+(async () => {
+  try {
+    if (!window.claude || !window.claude.use) return;
+    DB = await window.claude.use('db'); USER = await window.claude.use('user');
+    if (USER) ME = await USER.id();
+    if (DB && ME) pushScore();
+  } catch (e) { DB = null; }
+})();
+const thisWeek = () => T.weekKey(new Date());
+function pushScore() {
+  if (!DB || !ME) return;
+  const wk = thisWeek(), best = (S.weekly[wk] || {}).best;
+  if (!best && !S.lbOff) return;
+  const doc = S.lbOff ? { wk: '', tilts: 0, at: Date.now() } : { wk, tilts: best, at: Date.now() };
+  writing = writing.then(() => DB.doc('lb/' + ME).set(doc)).catch(() => {});
+}
+const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function openWeekly() {
+  const wk = thisWeek(), mine = S.weekly[wk] || {}, end = addDays(parse(wk), 6);
+  $('wkWhen').textContent = 'Week of ' + parse(wk).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) +
+    ' · new tray ' + addDays(end, 1).toLocaleDateString(undefined, { weekday: 'long' }) + ' ' + addDays(end, 1).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  $('wkMine').textContent = mine.best ? `Your best: ${plural(mine.best, 'tilt')}` + (mine.par ? ' (par!)' : '') : 'Not played yet this week';
+  $('btnPlayWeekly').textContent = mine.best ? 'Try to beat it' : 'Play the weekly tray';
+  $('btnLbOff').textContent = 'Show me on the leaderboard: ' + (S.lbOff ? 'Off' : 'On');
+  openSheet('sheetWeekly');
+  loadBoard(wk);
+}
+async function loadBoard(wk) {
+  const box = $('lb');
+  if (!DB) { box.innerHTML = '<li class="msg">The shared leaderboard works when the game is opened on Claude while signed in. Your best still counts here.</li>'; return; }
+  box.innerHTML = '<li class="msg">Loading…</li>';
+  const timer = setTimeout(() => { box.innerHTML = '<li class="msg">Can’t reach the leaderboard right now.</li>'; }, 10000);
+  try {
+    await writing;
+    const snap = await DB.collection('lb').where('wk', '==', wk).limit(200).get();
+    clearTimeout(timer);
+    const rows = snap.docs.map(d => ({ id: d.id, v: +(d.data() || {}).tilts || 0, at: +(d.data() || {}).at || 0 }))
+      .filter(r => r.v > 0).sort((a, b) => a.v - b.v || a.at - b.at).slice(0, 50);
+    if (!rows.length) { box.innerHTML = '<li class="msg">No scores yet this week. Be the first on the board!</li>'; return; }
+    let names = {};
+    try { names = USER ? await USER.profiles(rows.map(r => r.id)) : {}; } catch (e) {}
+    let rank = 0, prev = null;
+    box.innerHTML = rows.map((r, i) => {
+      if (r.v !== prev) { rank = i + 1; prev = r.v; }
+      const nm = (names[r.id] && names[r.id].name) || (r.id === ME ? 'You' : 'Player');
+      return `<li class="${r.id === ME ? 'me' : ''}"><span class="rk">${rank}</span><span class="nm">${esc(nm)}${r.id === ME ? ' (you)' : ''}</span><span class="pt">${plural(r.v, 'tilt')}</span></li>`;
+    }).join('');
+  } catch (e) {
+    clearTimeout(timer);
+    box.innerHTML = '<li class="msg">Can’t load the leaderboard right now.</li>';
+  }
+}
+
 // ---------- intro for a new world ----------
 function showIntro() {
   const t = (c, f) => tileHtml({ id: 'demo' + c + (f ? 'f' : ''), c, f }, '64px');
@@ -298,6 +366,17 @@ $('btnReset').onclick = restart;
 $('btnHint').onclick = hint;
 $('btnLevels').onclick = openLevels;
 $('btnDailyOpen').onclick = openDaily;
+$('btnWeeklyOpen').onclick = openWeekly;
+$('btnCloseWeekly').onclick = () => closeSheet('sheetWeekly');
+$('btnPlayWeekly').onclick = () => {
+  closeSheet('sheetWeekly'); note('Building this week’s tray…');
+  setTimeout(() => load('w:' + thisWeek()), 30);
+};
+$('btnLbOff').onclick = () => {
+  S.lbOff = !S.lbOff; store(); pushScore();
+  toast(S.lbOff ? 'You’re hidden from the leaderboard' : 'You’re shown on the leaderboard');
+  openWeekly();
+};
 $('btnCloseLevels').onclick = () => closeSheet('sheetLevels');
 $('btnCloseDaily').onclick = () => closeSheet('sheetDaily');
 $('btnIntroOk').onclick = () => closeSheet('sheetIntro');
@@ -310,6 +389,7 @@ $('calNext').onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMo
 $('btnAgain').onclick = restart;
 $('btnNext').onclick = () => {
   closeSheet('sheetWin');
+  if (lv.weekly) { openWeekly(); return; }
   if (lv.daily) { openDaily(); return; }
   const next = lv.index + 1;
   if (next < T.LEVELS && levelOpen(next)) load(next); else openLevels();
