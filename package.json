@@ -1,0 +1,28 @@
+{
+  "name": "tilt-tiles",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tilt Tiles: tilt the tray, slide and merge coloured tiles",
+  "scripts": {
+    "build": "node tools/build-www.js",
+    "simulate": "node tools/simulate.js",
+    "levels": "node tools/build-levels.js",
+    "sync": "npm run build && npx cap sync",
+    "android": "npm run sync && npx cap open android",
+    "ios": "npm run sync && npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.1.1",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2",
+    "@fontsource/fredoka": "^5.3.1",
+    "@fontsource/nunito": "^5.3.1"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.1.1"
+  }
+}

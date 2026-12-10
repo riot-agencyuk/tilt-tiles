@@ -3,7 +3,7 @@
 Tilt the wooden tray and every tile slides until it hits something. Two tiles of the same colour that bump together merge. Get each colour down to one tile before you run out of tilts.
 
 ## Play
-Open `index.html` in a browser. Swipe, use the arrow keys / WASD, or the arrow buttons. `Z` undoes, `R` restarts. Progress is saved in the browser.
+Open `index.html` in a browser, or install the phone apps (see [TESTING.md](TESTING.md)). Swipe, use the arrow keys / WASD, or the arrow buttons. `Z` undoes, `R` restarts. Progress is saved in the browser.
 
 ## What's inside
 - **Worlds** (30 levels each; each adds one new piece and opens with stars once the world before is finished):
@@ -30,6 +30,10 @@ Open `index.html` in a browser. Swipe, use the arrow keys / WASD, or the arrow b
 - **Hints:** 3 free a day (more with a long streak), expiring at midnight, plus banked bonus hints from rewards.
 
 ## Files
+- `android/`, `ios/`, `capacitor.config.json` – the phone apps (Capacitor). `npm run sync` copies the game in
+- `tools/build-www.js` – builds `www/` for the apps with fonts bundled for offline play
+- `tools/make-assets.js`, `tools/make-screenshots.js` – icon, splash and store screenshots; `store/` holds the listing text
+- `privacy-policy.html` – privacy policy for the stores
 - `core.js` – rules, solver, worlds, level, daily and weekly generation (no DOM; runs in Node)
 - `levels.js` – every world level, prebuilt so levels open instantly (written by `node tools/build-levels.js`; rerun it after changing the generator)
 - `app.js` – screens, game loop, streak and rewards
@@ -42,7 +46,7 @@ Open `index.html` in a browser. Swipe, use the arrow keys / WASD, or the arrow b
 3. ~~Weekly tray and leaderboard (fewest tilts, like golf)~~
 4. ~~Tray skins, tile sets and a sticker book~~
 5. ~~More worlds: paint shop, trapdoors, locks, portals, one-way arrows, then mixed rules and endless levels~~
-6. Phone apps (Capacitor, like Tenfold) with real gyroscope tilt
+6. ~~Phone apps (Capacitor, like Tenfold) with real gyroscope tilt~~ (see [TESTING.md](TESTING.md))
 
 ## Game ideas list
 1. Tilt Tiles (this repo)

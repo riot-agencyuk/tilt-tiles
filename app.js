@@ -16,6 +16,7 @@ function fill() {
   S.claimed = S.claimed || {}; S.badges = S.badges || []; S.bank = S.bank || 0;
   S.hintDay = S.hintDay || { d: '', used: 0 }; S.seen = S.seen || {}; S.weekly = S.weekly || {};
   S.best = S.best || 0; S.tray = S.tray || 'walnut'; S.tileset = S.tileset || 'candy'; S.earned = S.earned || {}; S.unseen = S.unseen || 0;
+  if (S.sound === undefined) S.sound = true; if (S.vibe === undefined) S.vibe = true; S.sens = S.sens || 'normal';
 }
 fill();
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
@@ -112,7 +113,7 @@ function load(id) {
     : w === T.ENDLESS ? 'Endless · level ' + (lv.index - w.first + 1) : w.name + ' · level ' + (lv.index - w.first + 1);
   $('tray').classList.toggle('icy', !!lv.hasIce);
   applyLook();
-  build(); draw(); updateHeader();
+  build(); draw(); updateHeader(); recentre();
   if (lv.weekly) note('Weekly tray: fewest tilts wins. No hints on this one.');
   const pieces = piecesIn(lv);
   if (!lv.weekly) note(pieces.length ? pieces.map(k => INTROS[k].short).join(' ') : 'Swipe, or use the arrows. Merge each colour into one tile.');
@@ -210,6 +211,87 @@ const anyOpen = () => !!document.querySelector('.sheet.open');
 const openSheet = id => $(id).classList.add('open');
 const closeSheet = id => $(id).classList.remove('open');
 
+// ---------- phone app extras: vibration, sound, tilt-to-play ----------
+// Inside the phone apps (Capacitor) use native haptics; in a browser fall back to vibrate.
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const HAPTICS = NATIVE && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics;
+const BUZZ = { tick: ['i', 'LIGHT', 10], merge: ['i', 'MEDIUM', 30], big: ['i', 'HEAVY', 50], win: ['n', 'SUCCESS', [50, 50, 120]], lose: ['n', 'ERROR', [120, 60, 120]] };
+function buzz(kind) {
+  if (!S.vibe) return;
+  const [t, style, ms] = BUZZ[kind] || BUZZ.tick;
+  try {
+    if (HAPTICS) { if (t === 'n') HAPTICS.notification({ type: style }); else HAPTICS.impact({ style }); }
+    else if (navigator.vibrate) navigator.vibrate(ms);
+  } catch (e) {}
+}
+let AC = null;
+function tone(f0, f1, at, dur, type, vol) {
+  const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + at;
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function sound(kind) {
+  if (!S.sound) return;
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    if (AC.state === 'suspended') AC.resume();
+    if (kind === 'slide') tone(180, 120, 0, 0.12, 'triangle', 0.05);
+    else if (kind === 'merge') { tone(420, 640, 0.05, 0.14, 'sine', 0.09); tone(840, 840, 0.12, 0.12, 'sine', 0.03); }
+    else if (kind === 'special') tone(520, 980, 0.04, 0.2, 'triangle', 0.06);
+    else if (kind === 'win') [523, 659, 784, 1046].forEach((f, i) => tone(f, f, 0.08 * i, 0.3, 'sine', 0.07));
+    else if (kind === 'lose') tone(300, 150, 0, 0.4, 'sawtooth', 0.04);
+  } catch (e) {}
+}
+
+// Tilt your phone to play: the tray leans with the phone; past the threshold it tilts
+// for real, then the phone must come back near level before the next tilt.
+const SENS = { gentle: 20, normal: 14, quick: 9 };
+const MOTION_OK = NATIVE || ('DeviceOrientationEvent' in window && window.top === window);
+let base = null, armed = true, motionOn = false, lastOri = 0;
+function onOri(e) {
+  if (e.beta == null || e.gamma == null) return;
+  lastOri = Date.now();
+  if (!base) { base = { b: e.beta, g: e.gamma }; return; }
+  const db = e.beta - base.b, dg = e.gamma - base.g, th = SENS[S.sens] || 14;
+  const clamp = v => Math.max(-6, Math.min(6, v));
+  const tray = $('tray');
+  tray.style.setProperty('--rx', clamp(-db * 0.35) + 'deg'); tray.style.setProperty('--ry', clamp(dg * 0.35) + 'deg');
+  const big = Math.max(Math.abs(db), Math.abs(dg));
+  if (!armed) { if (big < th * 0.45) armed = true; return; }
+  if (big > th && !anyOpen()) {
+    armed = false;
+    move(Math.abs(db) > Math.abs(dg) ? (db < 0 ? 'up' : 'down') : (dg > 0 ? 'right' : 'left'));
+  }
+}
+async function startMotion() {
+  try {
+    const DOE = window.DeviceOrientationEvent;
+    if (DOE && typeof DOE.requestPermission === 'function' && (await DOE.requestPermission()) !== 'granted') {
+      toast('Motion access was turned down. Swipes still work.'); return false;
+    }
+  } catch (e) { toast('Motion isn’t available here. Swipes still work.'); return false; }
+  base = null; armed = true; motionOn = true; lastOri = 0;
+  window.addEventListener('deviceorientation', onOri);
+  setTimeout(() => { if (motionOn && !lastOri) { stopMotion(); S.motion = false; store(); renderSettings(); toast('No motion sensor found. Swipes still work.'); } }, 2000);
+  return true;
+}
+function stopMotion() {
+  motionOn = false; window.removeEventListener('deviceorientation', onOri);
+  const tray = $('tray'); tray.style.removeProperty('--rx'); tray.style.removeProperty('--ry');
+}
+const recentre = () => { base = null; armed = true; };
+
+function renderSettings() {
+  const row = (id, label, on, sub) => `<button class="setrow" id="${id}" aria-pressed="${!!on}"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><b>${on ? 'On' : 'Off'}</b></button>`;
+  $('setBody').innerHTML = (MOTION_OK ? row('setMotion', 'Tilt your phone to play', S.motion, 'Hold the phone how you like; that counts as level. Tip it to tilt the tray.') +
+      (S.motion ? `<div class="segs" role="group" aria-label="Tilt sensitivity">${['gentle', 'normal', 'quick'].map(k => `<button class="pill${S.sens === k ? ' go' : ''}" data-sens="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div><div class="row"><button class="pill" id="setCentre">Set level here</button></div>` : '')
+      : '<p class="setnote">Tilting the phone works in the Tilt Tiles phone app. Here, swipe or use the arrows.</p>') +
+    row('setSound', 'Sound effects', S.sound) + row('setVibe', 'Vibration', S.vibe) +
+    `<p class="setnote">Your progress is saved on this device only. <a href="privacy-policy.html">Privacy policy</a></p>`;
+}
+function openSettings() { renderSettings(); openSheet('sheetSettings'); }
+
 function tiltBoard(d) {
   const tray = $('tray');
   tray.style.transform = { up: 'rotateX(9deg)', down: 'rotateX(-9deg)', left: 'rotateY(-9deg)', right: 'rotateY(9deg)' }[d];
@@ -220,18 +302,21 @@ function move(d) {
   if (over || busy || anyOpen()) return;
   const r = T.tilt(lv, tiles, d, mods);
   tiltBoard(d);
-  if (!r.moved) { note(r.ev.arrow ? 'The arrows won’t let that slide.' : 'Nothing slid that way.'); return; }
+  if (!r.moved) { buzz('tick'); note(r.ev.arrow ? 'The arrows won’t let that slide.' : 'Nothing slid that way.'); return; }
   hist.push({ tiles, mods }); tiles = r.tiles; mods = r.mods;
   draw(r.merges, r);
   const e = r.ev;
+  if (e.open || e.fill || e.paint || e.thaws.length || e.ports.length) { buzz('big'); sound('special'); }
+  else if (e.merges.length) { buzz('merge'); sound('merge'); }
+  else sound('slide');
   note(e.lost ? 'Oh no, a tile fell through!' : e.open ? 'Gate opened!' : e.fill ? 'Trapdoor filled!' : e.paint ? 'Painted!' : e.thaws.length ? 'Thawed!' : e.merges.length ? 'Merged!' : e.ports.length ? 'Whoosh!' : ' ');
   if (r.lost) {
-    over = true;
+    over = true; buzz('lose'); sound('lose');
     $('loseTitle').textContent = 'Fell through!'; $('loseText').textContent = 'A coloured tile dropped into a trapdoor and can’t be merged now. Undo and steer around it, or fill the hole with a stone first.';
     setTimeout(() => openSheet('sheetLose'), 380);
   } else if (T.solved(tiles)) { over = true; busy = true; setTimeout(() => { busy = false; win(); }, 380); }
   else if (hist.length >= lv.limit) {
-    over = true;
+    over = true; buzz('lose'); sound('lose');
     $('loseTitle').textContent = 'Out of tilts'; $('loseText').textContent = 'So close. Undo a few tilts or start the tray again.';
     setTimeout(() => openSheet('sheetLose'), 380);
   }
@@ -272,6 +357,7 @@ function win() {
   $('winReward').innerHTML = reward;
   const next = isLevel() ? lv.index + 1 : null;
   $('btnNext').textContent = lv.weekly ? 'Leaderboard' : lv.daily ? 'Calendar' : levelOpen(next) ? 'Next level' : 'Levels';
+  buzz('win'); sound('win');
   openSheet('sheetWin');
 }
 
@@ -396,7 +482,7 @@ function openWeekly() {
 }
 async function loadBoard(wk) {
   const box = $('lb');
-  if (!DB) { box.innerHTML = '<li class="msg">The shared leaderboard works when the game is opened on Claude while signed in. Your best still counts here.</li>'; return; }
+  if (!DB) { box.innerHTML = '<li class="msg">' + (NATIVE ? 'The online leaderboard is coming soon to the app. Your best this week is saved.' : 'The shared leaderboard works when the game is opened on Claude while signed in. Your best still counts here.') + '</li>'; return; }
   box.innerHTML = '<li class="msg">Loading…</li>';
   const timer = setTimeout(() => { box.innerHTML = '<li class="msg">Can’t reach the leaderboard right now.</li>'; }, 10000);
   try {
@@ -564,6 +650,17 @@ function showIntro(k) {
 // ---------- controls ----------
 document.querySelectorAll('.pad button').forEach(b => b.addEventListener('click', () => move(b.dataset.d)));
 $('btnUndo').onclick = undo;
+$('btnSettings').onclick = openSettings;
+$('btnCloseSettings').onclick = () => closeSheet('sheetSettings');
+$('setBody').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'setMotion') { if (S.motion) { S.motion = false; stopMotion(); } else if (await startMotion()) { S.motion = true; toast('Tilt on. Hold the phone how you like.'); } }
+  else if (b.id === 'setSound') { S.sound = !S.sound; if (S.sound) sound('merge'); }
+  else if (b.id === 'setVibe') { S.vibe = !S.vibe; if (S.vibe) buzz('merge'); }
+  else if (b.id === 'setCentre') { recentre(); toast('Level set. Tip the phone to tilt.'); }
+  else if (b.dataset.sens) S.sens = b.dataset.sens;
+  store(); renderSettings();
+};
 $('btnReset').onclick = restart;
 $('btnHint').onclick = hint;
 $('btnLevels').onclick = openLevels;
@@ -630,6 +727,11 @@ function start(data) {
   if (!S.earned._init) { S.best = Math.max(S.best, streak()); checkUnlocks(true); S.earned._init = 1; store(); }
   updateBadge();
   load(S.cur || 0);
+  // the phone asks for motion access from a tap (iPhone), so resume tilt on the first touch
+  if (S.motion && MOTION_OK) {
+    if (NATIVE && window.Capacitor.getPlatform() !== 'ios') startMotion();
+    else document.addEventListener('pointerdown', () => { if (S.motion && !motionOn) startMotion(); }, { once: true });
+  }
   if (!S.ontime[today()]) note('Today’s daily tilt is waiting. Tap the flame.');
 }
 window.claude?.hot?.snapshot?.(() => ({ S }));

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Tilt Tiles</string>
+    <string name="title_activity_main">Tilt Tiles</string>
+    <string name="package_name">com.tilttiles.game</string>
+    <string name="custom_url_scheme">com.tilttiles.game</string>
+</resources>
