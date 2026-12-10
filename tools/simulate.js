@@ -1,5 +1,7 @@
 // Checks the rules, then generates every level and the next 14 daily boards,
 // replays each stored solution and prints the par curve: node tools/simulate.js
+// Load the prebuilt levels the way the browser does, then the rules.
+global.window = global; require('../levels.js');
 const T = require('../core.js');
 const assert = (ok, msg) => { if (!ok) { console.error('FAIL', msg); process.exitCode = 1; } };
 const row = (w, walls) => ({ w, h: 1, walls: Array.from({ length: w }, (_, i) => walls.includes(i)) });
@@ -16,8 +18,30 @@ r = T.tilt(row(5, []), [tl(0, 0, 1, true), tl(1, 0, 4)], 'left');
 assert(r.tiles.length === 1 && r.thaws[0] === 0 && !r.tiles[0].f, 'matching tile thaws ice');
 r = T.tilt(row(5, []), [tl(0, 0, 3, true), tl(1, 0, 0)], 'right');
 assert(r.tiles.length === 1, 'ice merges from either side');
+const rowc = (w, cells) => Object.assign(row(w, []), { cells: Array.from({ length: w }, (_, i) => cells[i] || null) });
+r = T.tilt(rowc(5, { 2: { t: 'paint', c: 1 } }), [tl(0, 0, 4), tl(1, 1, 0)], 'left');
+assert(r.tiles.length === 1 && r.ev.paint === 1, 'paint recolours, then merges');
+r = T.tilt(rowc(5, { 2: { t: 'hole' } }), [tl(0, 9, 4), tl(1, 0, 0)], 'left');
+assert(r.tiles.length === 1 && r.mods[2] && !r.lost, 'stone fills a trapdoor');
+r = T.tilt(rowc(5, { 2: { t: 'hole' } }), [tl(0, 0, 4)], 'left');
+assert(r.lost, 'coloured tile falling in is lost');
+r = T.tilt(rowc(5, { 1: { t: 'gate' } }), [tl(0, 0, 4), tl(1, 8, 3)], 'left');
+assert(r.mods[1] && r.tiles.length === 1 && r.tiles[0].x === 0, 'key opens the gate and the tile slides through');
+r = T.tilt(rowc(5, { 1: { t: 'gate' } }), [tl(0, 0, 4)], 'left');
+assert(r.tiles[0].x === 2, 'gate blocks other tiles');
+r = T.tilt(rowc(6, { 4: { t: 'portal', to: 1 }, 1: { t: 'portal', to: 4 } }), [tl(0, 0, 5)], 'left');
+assert(r.tiles[0].x === 0 && r.ports.length === 1, 'portal warps once and keeps sliding');
+r = T.tilt(rowc(5, { 2: { t: 'arrow', d: 'right' } }), [tl(0, 0, 4)], 'left');
+assert(r.tiles[0].x === 3 && r.ev.arrow >= 1, 'arrow blocks the wrong way');
+r = T.tilt(rowc(5, { 2: { t: 'arrow', d: 'left' } }), [tl(0, 0, 4)], 'left');
+assert(r.tiles[0].x === 0, 'arrow lets tiles through its way');
 
 const check = (lv, name) => {
+  if (lv.cells) { // replay must never lose a tile
+    let tiles = lv.tiles, mods = {};
+    lv.solution.forEach(d => { const q = T.tilt(lv, tiles, d, mods); assert(!q.lost, name + ' loses a tile'); tiles = q.tiles; mods = q.mods; });
+    assert(T.solved(tiles), name + ' solution'); return;
+  }
   let tiles = lv.tiles;
   lv.solution.forEach(d => { tiles = T.tilt(lv, tiles, d).tiles; });
   assert(T.solved(tiles), name + ' solution');
@@ -26,13 +50,17 @@ const check = (lv, name) => {
 const t0 = Date.now();
 T.WORLDS.forEach(w => {
   const out = [];
+  assert(window.TILT_LEVELS.length === T.LEVELS, 'levels.js holds every level');
   for (let i = w.first; i < w.first + w.count; i++) {
     const t = Date.now(), lv = T.generate(i);
     check(lv, 'level ' + (i + 1));
     out.push(lv.par + (Date.now() - t > 300 ? '*' : ''));
   }
-  console.log(w.name.padEnd(9), 'par:', out.join(' '));
+  console.log(w.name.padEnd(10), 'par:', out.join(' '));
 });
+const ends = [];
+for (let i = T.LEVELS; i < T.LEVELS + 6; i++) { const t = Date.now(), lv = T.generate(i); check(lv, 'endless ' + i); ends.push(lv.par + '(' + (Date.now() - t) + 'ms)'); }
+console.log('Endless    par:', ends.join(' '));
 const days = [];
 for (let k = 0; k < 14; k++) {
   const d = new Date(2026, 11, 7 + k), s = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');

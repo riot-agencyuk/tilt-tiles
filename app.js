@@ -2,6 +2,7 @@
 {
 const T = window.TiltCore;
 const COLORS = ['#ef4b3f', '#2f7dea', '#17b07c', '#8e5be8'];
+COLORS[8] = '#f0b429'; // keys
 const NAMES = ['Red', 'Blue', 'Mint', 'Violet'];
 const $ = id => document.getElementById(id);
 const KEY = 'tilt-tiles-v1';
@@ -99,24 +100,26 @@ const totalStars = () => Object.values(S.stars).reduce((a, b) => a + b, 0);
 const worldOpen = w => totalStars() >= w.gate && (w.first === 0 || !!S.stars[w.first - 1]);
 const levelOpen = i => { const w = T.worldOf(i); return worldOpen(w) && (i === w.first || !!S.stars[i - 1]); };
 const clone = ts => ts.map(t => Object.assign({}, t));
-let lv, tiles, hist, over, hinted, busy = false;
+let lv, tiles, mods, hist, over, hinted, busy = false;
 
 function load(id) {
-  lv = getLevel(id); tiles = clone(lv.tiles); hist = []; over = false; hinted = false;
+  lv = getLevel(id); tiles = clone(lv.tiles); mods = {}; hist = []; over = false; hinted = false;
   if (typeof id === 'number') { S.cur = id; store(); }
   const w = T.worldOf(lv.index || 0);
   const short = ds => parse(ds).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   $('lvlname').textContent = lv.weekly ? 'Weekly tray · week of ' + short(lv.weekly) : lv.daily
     ? 'Daily tilt · ' + parse(lv.daily).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })
-    : w.name + ' · level ' + (lv.index - w.first + 1);
+    : w === T.ENDLESS ? 'Endless · level ' + (lv.index - w.first + 1) : w.name + ' · level ' + (lv.index - w.first + 1);
   $('tray').classList.toggle('icy', !!lv.hasIce);
   applyLook();
   build(); draw(); updateHeader();
   if (lv.weekly) note('Weekly tray: fewest tilts wins. No hints on this one.');
-  else note(lv.hasIce ? 'Ice blocks never slide. Bump a matching tile into one to thaw it.' : 'Swipe, or use the arrows. Merge each colour into one tile.');
-  if (lv.hasIce && !S.seen.ice) { S.seen.ice = 1; store(); showIntro(); }
-  // warm up the next level in the background so it opens instantly
-  if (isLevel() && lv.index + 1 < T.LEVELS) setTimeout(() => getLevel(lv.index + 1), 700);
+  const pieces = piecesIn(lv);
+  if (!lv.weekly) note(pieces.length ? pieces.map(k => INTROS[k].short).join(' ') : 'Swipe, or use the arrows. Merge each colour into one tile.');
+  const fresh = pieces.find(k => !S.seen[k]);
+  if (fresh) { S.seen[fresh] = 1; store(); showIntro(fresh); }
+  // warm up the next endless level in the background so it opens quickly
+  if (isLevel() && lv.index + 1 >= T.LEVELS) setTimeout(() => getLevel(lv.index + 1), 700);
 }
 
 // Tile art for the fruit and planet sets (the other sets are pure CSS).
@@ -126,9 +129,10 @@ const FRUIT = [
   '<circle cx="20" cy="21" r="13" fill="#e9f8c8"/><circle class="f" cx="20" cy="21" r="13" fill="none" stroke-width="3" style="stroke:var(--c)"/>' + [0, 1, 2, 3, 4, 5].map(k => { const a = k * Math.PI / 3; return `<path d="M20 21L${(20 + 10 * Math.cos(a)).toFixed(1)} ${(21 + 10 * Math.sin(a)).toFixed(1)}" stroke="#bfe07a" stroke-width="1.6"/>`; }).join(''),
   ['13 15', '21 15', '29 15', '17 22', '25 22', '21 29'].map(p => `<circle class="f" cx="${p.split(' ')[0]}" cy="${p.split(' ')[1]}" r="5.5"/>`).join('') + '<path d="M21 10c0-3 2-5 4-5" stroke="#5a3a1e" stroke-width="2" fill="none"/>'
 ];
-const art = c => c === T.STONE ? '' :
+const KEYART = '<svg class="keyart" viewBox="0 0 40 40" aria-hidden="true"><circle cx="14" cy="20" r="7" fill="none" stroke="#6b4a00" stroke-width="4"/><path d="M21 20h13M29 20v6M34 20v5" stroke="#6b4a00" stroke-width="4" stroke-linecap="round"/></svg>';
+const art = c => c === T.STONE ? '' : c === T.KEY ? KEYART :
   `<svg class="fruit" viewBox="0 0 40 40" aria-hidden="true">${FRUIT[c]}</svg><svg class="ring" viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="20" cy="21" rx="19" ry="6" fill="none" stroke="#fff8" stroke-width="2.5"/></svg>`;
-const tileHtml = (t, pct) => `<div class="tile c${t.c}${t.c === T.STONE ? ' stone' : ''}${t.f ? ' ice' : ''}" id="t${t.id}" style="width:${pct};height:${pct};--c:${COLORS[t.c] || '#999'}"><div class="face">${art(t.c)}</div><div class="frost"></div><div class="pips"></div></div>`;
+const tileHtml = (t, pct) => `<div class="tile c${t.c}${t.c === T.STONE ? ' stone' : ''}${t.c === T.KEY ? ' key' : ''}${t.f ? ' ice' : ''}" id="t${t.id}" data-c="${t.c}" style="width:${pct};height:${pct};--c:${COLORS[t.c] || '#999'}"><div class="face">${art(t.c)}</div><div class="frost"></div><div class="pips"></div></div>`;
 function build() {
   const pct = 100 / lv.w;
   let h = '';
@@ -137,28 +141,58 @@ function build() {
     h += `<div class="cell" style="${box}"></div>`;
     if (lv.walls[y * lv.w + x]) h += `<div class="wallbox" style="${box}"><div class="wall"></div></div>`;
   }
+  h += '<div id="feat"></div>';
   // every original tile gets an element; merged-away ones stay hidden
   h += lv.tiles.map(t => tileHtml(t, pct + '%')).join('');
   $('grid').innerHTML = h;
 }
 
-function draw(merges) {
+// Board pieces drawn under the tiles: paint pads, trapdoors, gates, portals, arrows.
+const ARROW_DEG = { up: 0, right: 90, down: 180, left: 270 };
+function featHtml(f, box, used) {
+  if (f.t === 'paint') return `<div class="ft paint" style="${box};--c:${COLORS[f.c]}" title="${NAMES[f.c]} paint"><i></i></div>`;
+  if (f.t === 'hole') return `<div class="ft ${used ? 'filled' : 'hole'}" style="${box}"><i></i></div>`;
+  if (f.t === 'gate') return used ? `<div class="ft open" style="${box}"><i></i></div>` : `<div class="ft gate" style="${box}"><i></i></div>`;
+  if (f.t === 'portal') return `<div class="ft portal p${f.p}" style="${box}"><i></i></div>`;
+  if (f.t === 'arrow') return `<div class="ft arrow" style="${box}"><svg viewBox="0 0 40 40" style="transform:rotate(${ARROW_DEG[f.d]}deg)" aria-hidden="true"><path d="M10 25l10-10 10 10" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`;
+  return '';
+}
+function drawFeatures() {
+  if (!lv.cells) { $('feat').innerHTML = ''; return; }
+  const pct = 100 / lv.w;
+  $('feat').innerHTML = lv.cells.map((f, i) => f ? featHtml(f, `width:${pct}%;height:${pct}%;left:${(i % lv.w) * pct}%;top:${Math.floor(i / lv.w) * pct}%`, !!mods[i]) : '').join('');
+}
+const piecesIn = l => {
+  const k = new Set(l.hasIce ? ['ice'] : []);
+  (l.cells || []).forEach(f => { if (f) k.add(f.t); });
+  return ['ice', 'paint', 'hole', 'gate', 'portal', 'arrow'].filter(x => k.has(x));
+};
+
+function draw(merges, r) {
+  drawFeatures();
   const live = new Set(tiles.map(t => t.id));
+  const ported = new Set(r ? r.ports : []);
   tiles.forEach(t => {
     const el = $('t' + t.id);
     el.classList.remove('gone');
+    if (+el.dataset.c !== t.c) { // painted
+      el.classList.remove('c' + el.dataset.c); el.classList.add('c' + t.c); el.dataset.c = t.c;
+      el.style.setProperty('--c', COLORS[t.c]); el.querySelector('.face').innerHTML = art(t.c);
+    }
+    if (ported.has(t.id)) { el.style.transition = 'none'; requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = ''; })); }
     el.classList.toggle('ice', !!t.f);
     el.style.transform = `translate(${t.x * 100}%,${t.y * 100}%)`;
     el.querySelector('.pips').innerHTML = t.n > 1 ? '<span></span>'.repeat(t.n) : '';
   });
   lv.tiles.forEach(t0 => { if (!live.has(t0.id)) $('t' + t0.id).classList.add('gone'); });
+  (r ? r.fell : []).forEach(f => { $('t' + f.id).style.transform = `translate(${f.x * 100}%,${f.y * 100}%)`; });
   (merges || []).forEach(m => {
     $('t' + m.from).style.transform = `translate(${m.x * 100}%,${m.y * 100}%)`;
     const into = $('t' + m.into); into.classList.remove('pop'); void into.offsetWidth; into.classList.add('pop');
   });
   const counts = {};
-  tiles.forEach(t => { if (t.c !== T.STONE) counts[t.c] = (counts[t.c] || 0) + 1; });
-  const cols = [...new Set(lv.tiles.filter(t => t.c !== T.STONE).map(t => t.c))].sort();
+  tiles.forEach(t => { if (t.c !== T.STONE && t.c !== T.KEY) counts[t.c] = (counts[t.c] || 0) + 1; });
+  const cols = Object.keys(counts).map(Number).sort();
   $('goal').innerHTML = cols.map(c => `<span class="chip${counts[c] === 1 ? ' done' : ''}" title="${NAMES[c]}"><i style="background:${COLORS[c]}"></i>${counts[c] === 1 ? '✓' : '×' + counts[c]}</span>`).join('');
   $('left').textContent = lv.limit - hist.length;
   document.querySelectorAll('.pad button').forEach(b => b.classList.remove('hint-on'));
@@ -184,14 +218,23 @@ function tiltBoard(d) {
 
 function move(d) {
   if (over || busy || anyOpen()) return;
-  const r = T.tilt(lv, tiles, d);
+  const r = T.tilt(lv, tiles, d, mods);
   tiltBoard(d);
-  if (!r.moved) { note('Nothing slid that way.'); return; }
-  hist.push(tiles); tiles = r.tiles;
-  draw(r.merges);
-  note(r.thaws.length ? 'Thawed!' : r.merges.length ? 'Merged!' : ' ');
-  if (T.solved(tiles)) { over = true; busy = true; setTimeout(() => { busy = false; win(); }, 380); }
-  else if (hist.length >= lv.limit) { over = true; setTimeout(() => openSheet('sheetLose'), 380); }
+  if (!r.moved) { note(r.ev.arrow ? 'The arrows won’t let that slide.' : 'Nothing slid that way.'); return; }
+  hist.push({ tiles, mods }); tiles = r.tiles; mods = r.mods;
+  draw(r.merges, r);
+  const e = r.ev;
+  note(e.lost ? 'Oh no, a tile fell through!' : e.open ? 'Gate opened!' : e.fill ? 'Trapdoor filled!' : e.paint ? 'Painted!' : e.thaws.length ? 'Thawed!' : e.merges.length ? 'Merged!' : e.ports.length ? 'Whoosh!' : ' ');
+  if (r.lost) {
+    over = true;
+    $('loseTitle').textContent = 'Fell through!'; $('loseText').textContent = 'A coloured tile dropped into a trapdoor and can’t be merged now. Undo and steer around it, or fill the hole with a stone first.';
+    setTimeout(() => openSheet('sheetLose'), 380);
+  } else if (T.solved(tiles)) { over = true; busy = true; setTimeout(() => { busy = false; win(); }, 380); }
+  else if (hist.length >= lv.limit) {
+    over = true;
+    $('loseTitle').textContent = 'Out of tilts'; $('loseText').textContent = 'So close. Undo a few tilts or start the tray again.';
+    setTimeout(() => openSheet('sheetLose'), 380);
+  }
 }
 
 function starsFor(used) { const s = used <= lv.par ? 3 : used <= lv.par + 1 ? 2 : 1; return hinted ? Math.min(s, 2) : s; }
@@ -228,20 +271,20 @@ function win() {
   if (fresh.length) reward += `<div class="reward">New in your collection: ${fresh.map(esc).join(', ')}<br><button class="pill" data-open="collection" style="margin-top:8px">See collection</button></div>`;
   $('winReward').innerHTML = reward;
   const next = isLevel() ? lv.index + 1 : null;
-  $('btnNext').textContent = lv.weekly ? 'Leaderboard' : lv.daily ? 'Calendar' : next < T.LEVELS && levelOpen(next) ? 'Next level' : 'Levels';
+  $('btnNext').textContent = lv.weekly ? 'Leaderboard' : lv.daily ? 'Calendar' : levelOpen(next) ? 'Next level' : 'Levels';
   openSheet('sheetWin');
 }
 
 function undo() {
   if (!hist.length) return;
   closeSheet('sheetLose');
-  tiles = hist.pop(); over = false; draw(); note('Undone.');
+  const h = hist.pop(); tiles = h.tiles; mods = h.mods; over = false; build(); draw(); note('Undone.');
 }
 function restart() { closeSheet('sheetLose'); closeSheet('sheetWin'); load(lv.id); }
 function hint() {
   if (over || lv.weekly) return;
   if (!hintsLeft()) { note('No hints left today. New ones arrive at midnight.'); return; }
-  const sol = T.solve(lv, tiles, 14, 80000);
+  const sol = T.solve(lv, tiles, 14, 80000, mods);
   if (!sol) { note('No way out from here. Try Undo.'); return; }
   spendHint(); hinted = true; updateHeader();
   document.querySelector(`.pad [data-d="${sol[0]}"]`).classList.add('hint-on');
@@ -251,12 +294,14 @@ function hint() {
 // ---------- levels sheet ----------
 let tabWorld = 0;
 function openLevels() {
-  tabWorld = T.WORLDS.indexOf(T.worldOf(isLevel() ? lv.index : S.cur));
+  tabWorld = TABS.indexOf(T.worldOf(isLevel() ? lv.index : S.cur));
   renderLevels(); openSheet('sheetLevels');
 }
+const TABS = T.WORLDS.concat([T.ENDLESS]);
 function renderLevels() {
-  const total = totalStars(), w = T.WORLDS[tabWorld];
-  $('worldTabs').innerHTML = T.WORLDS.map((x, i) => `<button class="pill" role="tab" data-w="${i}" aria-selected="${i === tabWorld}">${x.name}</button>`).join('');
+  const total = totalStars(), w = TABS[tabWorld];
+  $('worldTabs').innerHTML = TABS.map((x, i) => `<button class="pill" role="tab" data-w="${i}" aria-selected="${i === tabWorld}">${x.name}</button>`).join('');
+  if (w === T.ENDLESS) { renderEndless(); return; }
   const ws = Array.from({ length: w.count }, (_, k) => S.stars[w.first + k] || 0).reduce((a, b) => a + b, 0);
   $('lvTotal').textContent = `${ws} of ${w.count * 3} stars here · ${total} in total`;
   let body = '';
@@ -271,6 +316,16 @@ function renderLevels() {
     return `<button data-i="${i}" class="${i === cur ? 'cur' : ''}" ${levelOpen(i) ? '' : 'disabled'} aria-label="Level ${k + 1}${s ? ', ' + s + ' stars' : ''}">${k + 1}<small>${'★'.repeat(s)}</small></button>`;
   }).join('') + '</div>';
   $('levelBody').innerHTML = body;
+}
+
+function endlessReached() { let i = T.LEVELS; while (S.stars[i]) i++; return i; }
+function renderEndless() {
+  const open = worldOpen(T.ENDLESS), at = endlessReached(), done = at - T.LEVELS;
+  $('lvTotal').textContent = open ? `${plural(done, 'endless level')} finished` : 'A fresh tray every level, forever';
+  $('levelBody').innerHTML = open
+    ? `<div class="gate" style="border-style:solid">Every endless tray mixes two pieces from the worlds, sometimes with ice. There's always another one.</div><div class="row" style="margin:12px 0"><button class="pill go" data-i="${at}">Play endless level ${done + 1}</button></div>` +
+      (done ? `<div class="levels">${Array.from({ length: Math.min(done, 10) }, (_, k) => { const i = at - 1 - k; return `<button data-i="${i}">${i - T.LEVELS + 1}<small>${'★'.repeat(S.stars[i] || 0)}</small></button>`; }).join('')}</div><p style="font-size:14px;color:var(--soft)">Your last ${Math.min(done, 10)}, to replay.</p>` : '')
+    : '<div class="gate">Finish the Grand tour to open Endless: a fresh tray every level, forever.</div>';
 }
 
 // ---------- daily sheet: streak, calendar, rewards ----------
@@ -384,7 +439,7 @@ const TRAYS = [
   { id: 'marble', name: 'Marble', need: need('Collect 45 stars', totalStars, 45) },
   { id: 'neon', name: 'Neon', need: need('Finish a weekly tray', weeksDone, 1) },
   { id: 'frost', name: 'Ice palace', need: need('Collect 30 stars in the Ice rink', () => worldStars(1), 30) },
-  { id: 'gold', name: 'Gold', need: need('Get all 90 stars in one world', () => Math.max(worldStars(0), worldStars(1)), 90) }
+  { id: 'gold', name: 'Gold', need: need('Get all 90 stars in one world', () => Math.max(...T.WORLDS.map((_, k) => worldStars(k))), 90) }
 ];
 const TILESETS = [
   { id: 'candy', name: 'Candy' },
@@ -399,12 +454,21 @@ const STICKERS = [
   { id: 'ice1', name: 'Ice breaker', mark: '❄', hue: '#5f8fa8', need: need('Finish Ice rink level 1', () => S.stars[30] ? 1 : 0, 1) },
   { id: 'w1', name: 'Ice rink graduate', mark: 'I', hue: '#2f7dea', need: need('Finish Ice rink level 30', () => S.stars[59] ? 1 : 0, 1) },
   { id: 'w1m', name: 'Ice rink master', mark: '★', hue: '#1d4a63', need: need('All 90 stars in the Ice rink', () => worldStars(1), 90) },
+].concat(T.WORLDS.slice(2).flatMap((w, j) => {
+  const k = j + 2, hue = ['#d6336c', '#3b2213', '#c9971e', '#0f8f9a', '#e8590c', '#6741d9'][j];
+  return [
+    { id: 'w' + k, name: w.name + ' graduate', mark: w.name[0], hue, need: need(`Finish ${w.name} level 30`, () => S.stars[w.first + 29] ? 1 : 0, 1) },
+    { id: 'w' + k + 'm', name: w.name + ' master', mark: '★', hue, need: need(`All 90 stars in ${w.name}`, () => worldStars(k), 90) }
+  ];
+}), [
+  { id: 'e10', name: 'Explorer', mark: '∞', hue: '#2b8a3e', need: need('Finish 10 endless levels', () => endlessReached() - T.LEVELS, 10) },
+  { id: 'e100', name: 'Pathfinder', mark: '100', hue: '#1b5e20', need: need('Finish 100 endless levels', () => endlessReached() - T.LEVELS, 100) },
   { id: 'd1', name: 'Early bird', mark: 'D', hue: '#17b07c', need: need('Finish a daily tilt on the day', onTimeDays, 1) },
   { id: 'd7', name: 'Full week', mark: '7', hue: '#0f7a55', need: need('Finish all 7 dailies of a Monday–Sunday week', fullWeeks, 1) },
   { id: 'wk1', name: 'Weekly finisher', mark: 'T', hue: '#8e5be8', need: need('Finish a weekly tray', weeksDone, 1) },
   { id: 'wkp', name: 'On par', mark: 'P', hue: '#5b2fb8', need: need('Match par on a weekly tray', weeklyPars, 1) },
   { id: 'wk5', name: 'Regular', mark: '5', hue: '#b83fa6', need: need('Finish 5 weekly trays', weeksDone, 5) }
-].concat(MILESTONES.map(m => ({ id: 's' + m.d, name: m.badge, mark: String(m.d), hue: '#e2810a', need: need(`Reach a ${m.d}-day streak`, () => S.best, m.d) })));
+].concat(MILESTONES.map(m => ({ id: 's' + m.d, name: m.badge, mark: String(m.d), hue: '#e2810a', need: need(`Reach a ${m.d}-day streak`, () => S.best, m.d) }))));
 const ALL = [['tray', TRAYS], ['tile set', TILESETS], ['sticker', STICKERS]];
 const owned = it => !it.need || it.need.have() >= it.need.goal;
 function checkUnlocks(silent) {
@@ -465,10 +529,35 @@ function renderCollection() {
 }
 
 // ---------- intro for a new world ----------
-function showIntro() {
-  const t = (c, f) => tileHtml({ id: 'demo' + c + (f ? 'f' : ''), c, f }, '64px');
-  $('introDemo').innerHTML = t(1, false) + '→' + t(1, true) + '=' + t(1, false);
-  $('introText').textContent = 'Ice blocks never slide, and other tiles stop against them. Bump a tile of the same colour into one and they merge, thawing the ice.';
+// Each piece gets a one-time intro the first time it appears, and a short reminder under the board.
+const INTROS = {
+  ice: { title: 'New: ice blocks', short: 'Ice never slides; a matching tile thaws it.',
+    text: 'Ice blocks never slide, and other tiles stop against them. Bump a tile of the same colour into one and they merge, thawing the ice.',
+    demo: () => dTile(1) + '→' + dTile(1, true) + '=' + dTile(1) },
+  paint: { title: 'New: paint pads', short: 'Paint pads recolour tiles that slide over them.',
+    text: 'A tile that slides over a paint pad takes its colour and keeps going. Use pads to turn a stray tile into a colour that can merge.',
+    demo: () => dTile(0) + '→' + dFeat({ t: 'paint', c: 1 }) + '=' + dTile(1) },
+  hole: { title: 'New: trapdoors', short: 'Trapdoors swallow tiles; a stone fills them.',
+    text: 'Anything that slides onto a trapdoor falls in. A grey stone fills the hole and makes it floor. Lose a coloured tile and the tray can’t be finished, so fill holes first or steer around them.',
+    demo: () => dTile(T.STONE) + '→' + dFeat({ t: 'hole' }) + '=' + dFeat({ t: 'hole' }, true) },
+  gate: { title: 'New: locks and keys', short: 'Gates block everything but keys.',
+    text: 'Gates block every tile except a gold key. Slide a key into a gate to open it; the key is used up. Keys never merge and don’t need a partner.',
+    demo: () => dTile(T.KEY) + '→' + dFeat({ t: 'gate' }) + '=' + dFeat({ t: 'gate' }, true) },
+  portal: { title: 'New: portals', short: 'Portals send tiles out of their twin.',
+    text: 'A tile that slides onto a portal pops out of its twin (the same colour ring) and keeps sliding the same way. Each tile can warp once per tilt.',
+    demo: () => dTile(2) + '→' + dFeat({ t: 'portal', p: 0 }) + '…' + dFeat({ t: 'portal', p: 0 }) + '→' },
+  arrow: { title: 'New: arrows', short: 'Arrows can only be crossed their way.',
+    text: 'Arrow tiles are one-way: tiles can cross them only in the direction they point. From any other side they act like a wall.',
+    demo: () => dTile(3) + '→' + dFeat({ t: 'arrow', d: 'right' }) + '✓&nbsp;&nbsp;' + dFeat({ t: 'arrow', d: 'left' }) + '✕' }
+};
+let demoId = 0;
+const dTile = (c, f) => `<span class="dbox">${tileHtml({ id: 'demo' + demoId++, c, f }, '100%')}</span>`;
+const dFeat = (f, used) => `<span class="dbox dfeat">${featHtml(Object.assign({ p: 0 }, f), 'width:100%;height:100%;left:0;top:0', used)}</span>`;
+function showIntro(k) {
+  const it = INTROS[k];
+  $('introTitle').textContent = it.title;
+  $('introDemo').innerHTML = it.demo();
+  $('introText').textContent = it.text;
   openSheet('sheetIntro');
 }
 
@@ -502,7 +591,7 @@ $('btnLbOff').onclick = () => {
 $('btnCloseLevels').onclick = () => closeSheet('sheetLevels');
 $('btnCloseDaily').onclick = () => closeSheet('sheetDaily');
 $('btnIntroOk').onclick = () => closeSheet('sheetIntro');
-$('worldTabs').onclick = e => { const b = e.target.closest('[data-w]'); if (b) { tabWorld = +b.dataset.w; renderLevels(); } };
+$('worldTabs').onclick = e => { const b = e.target.closest('[data-w]'); if (b) { tabWorld = +b.dataset.w; renderLevels(); b.scrollIntoView({ block: 'nearest', inline: 'center' }); } };
 $('levelBody').onclick = e => { const b = e.target.closest('button[data-i]'); if (b && !b.disabled) { closeSheet('sheetLevels'); load(+b.dataset.i); } };
 $('btnPlayToday').onclick = () => { closeSheet('sheetDaily'); load(today()); };
 $('cal').onclick = e => { const b = e.target.closest('button[data-ds]'); if (b && !b.disabled) { closeSheet('sheetDaily'); load(b.dataset.ds); } };
@@ -514,7 +603,7 @@ $('btnNext').onclick = () => {
   if (lv.weekly) { openWeekly(); return; }
   if (lv.daily) { openDaily(); return; }
   const next = lv.index + 1;
-  if (next < T.LEVELS && levelOpen(next)) load(next); else openLevels();
+  if (levelOpen(next)) load(next); else openLevels();
 };
 $('btnLoseUndo').onclick = undo;
 $('btnLoseReset').onclick = restart;
@@ -540,7 +629,7 @@ function start(data) {
   if (saved) setTimeout(() => toast('Streak saved! ' + plural(saved, 'freeze') + ' used'), 300);
   if (!S.earned._init) { S.best = Math.max(S.best, streak()); checkUnlocks(true); S.earned._init = 1; store(); }
   updateBadge();
-  load(Math.min(S.cur || 0, T.LEVELS - 1));
+  load(S.cur || 0);
   if (!S.ontime[today()]) note('Today’s daily tilt is waiting. Tap the flame.');
 }
 window.claude?.hot?.snapshot?.(() => ({ S }));
