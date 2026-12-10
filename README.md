@@ -15,6 +15,10 @@ Open `index.html` in a browser. Swipe, use the arrow keys / WASD, or the arrow b
 - **Streak rewards** (same model as Tenfold): milestones at 3, 7, 14, 30, 60, 100 and 365 days give badges, bonus hints, extra daily hints and streak freezes. A freeze covers a missed day automatically.
 - **Weekly tray:** one big 6×6 board per week (Monday to Sunday) for everyone. Fewest tilts wins, like golf; replay as often as you like and your best counts. No hints. First finish of the week gives +2 bonus hints, matching par gives a streak freeze.
 - **Leaderboard:** when opened on Claude while signed in, each player's best this week is stored at `lb/<player id>` in the artifact's shared database (everyone can read; each player writes only their own row) and shown under their profile name. Players can hide themselves.
+- **Collection** (star button; everything is earned by playing, nothing is bought):
+  - **Trays:** Walnut, Maple (15 stars), Candy stripe (3-day streak), Marble (45 stars), Neon (a weekly tray), Ice palace (30 Ice rink stars), Gold (all 90 stars in a world).
+  - **Tile sets:** Candy, Gems (30 stars), Fruit (7-day streak), Planets (par on 3 weekly trays). Gems and Fruit also give each colour its own shape.
+  - **Sticker book:** 18 stickers for worlds, dailies, weekly trays and streak milestones, each dated, plus a stamp for every weekly tray finished.
 - **Hints:** 3 free a day (more with a long streak), expiring at midnight, plus banked bonus hints from rewards.
 
 ## Files
@@ -27,7 +31,7 @@ Open `index.html` in a browser. Swipe, use the arrow keys / WASD, or the arrow b
 1. ~~Daily streak and calendar~~
 2. ~~World 2 (ice) and star gates~~
 3. ~~Weekly tray and leaderboard (fewest tilts, like golf)~~
-4. Tray skins, tile sets and a sticker book
+4. ~~Tray skins, tile sets and a sticker book~~
 5. More worlds: paint shop, trapdoors, locks, portals, one-way arrows, then mixed rules and an endless workshop
 6. Phone apps (Capacitor, like Tenfold) with real gyroscope tilt
 

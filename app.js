@@ -14,6 +14,7 @@ function fill() {
   S.ontime = S.ontime || {}; S.frozen = S.frozen || {}; S.freezes = S.freezes || 0;
   S.claimed = S.claimed || {}; S.badges = S.badges || []; S.bank = S.bank || 0;
   S.hintDay = S.hintDay || { d: '', used: 0 }; S.seen = S.seen || {}; S.weekly = S.weekly || {};
+  S.best = S.best || 0; S.tray = S.tray || 'walnut'; S.tileset = S.tileset || 'candy'; S.earned = S.earned || {}; S.unseen = S.unseen || 0;
 }
 fill();
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
@@ -62,6 +63,7 @@ function applyFreezes() {
 }
 function claimStreakRewards() {
   const { n, start } = streakInfo(), got = { daily: 0, hints: 0, freeze: 0, badges: [] };
+  S.best = Math.max(S.best, n);
   for (const m of MILESTONES) {
     const k = m.d + '@' + start;
     if (n >= m.d && !S.claimed[k]) {
@@ -108,6 +110,7 @@ function load(id) {
     ? 'Daily tilt · ' + parse(lv.daily).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })
     : w.name + ' · level ' + (lv.index - w.first + 1);
   $('tray').classList.toggle('icy', !!lv.hasIce);
+  applyLook();
   build(); draw(); updateHeader();
   if (lv.weekly) note('Weekly tray: fewest tilts wins. No hints on this one.');
   else note(lv.hasIce ? 'Ice blocks never slide. Bump a matching tile into one to thaw it.' : 'Swipe, or use the arrows. Merge each colour into one tile.');
@@ -116,7 +119,16 @@ function load(id) {
   if (isLevel() && lv.index + 1 < T.LEVELS) setTimeout(() => getLevel(lv.index + 1), 700);
 }
 
-const tileHtml = (t, pct) => `<div class="tile${t.c === T.STONE ? ' stone' : ''}${t.f ? ' ice' : ''}" id="t${t.id}" style="width:${pct};height:${pct};--c:${COLORS[t.c] || '#999'}"><div class="face"></div><div class="frost"></div></div>`;
+// Tile art for the fruit and planet sets (the other sets are pure CSS).
+const FRUIT = [
+  '<path class="f" d="M20 13c-3-3-12-2-12 7 0 8 6 14 9 14 1.6 0 2-1 3-1s1.4 1 3 1c3 0 9-6 9-14 0-9-9-10-12-7z"/><path d="M20 13c0-3 1-6 3-7" stroke="#5a3a1e" stroke-width="2" fill="none"/><path d="M21 11c2-4 7-4 8-3-2 3-5 4-8 3z" fill="#3fae4a"/>',
+  '<circle class="f" cx="14" cy="24" r="8"/><circle class="f" cx="27" cy="22" r="8"/><circle class="f" cx="20" cy="31" r="7"/><path d="M25 17l2-2 2 2M12 19l2-2 2 2" stroke="#1d2f6b" stroke-width="1.6" fill="none"/>',
+  '<circle cx="20" cy="21" r="13" fill="#e9f8c8"/><circle class="f" cx="20" cy="21" r="13" fill="none" stroke-width="3" style="stroke:var(--c)"/>' + [0, 1, 2, 3, 4, 5].map(k => { const a = k * Math.PI / 3; return `<path d="M20 21L${(20 + 10 * Math.cos(a)).toFixed(1)} ${(21 + 10 * Math.sin(a)).toFixed(1)}" stroke="#bfe07a" stroke-width="1.6"/>`; }).join(''),
+  ['13 15', '21 15', '29 15', '17 22', '25 22', '21 29'].map(p => `<circle class="f" cx="${p.split(' ')[0]}" cy="${p.split(' ')[1]}" r="5.5"/>`).join('') + '<path d="M21 10c0-3 2-5 4-5" stroke="#5a3a1e" stroke-width="2" fill="none"/>'
+];
+const art = c => c === T.STONE ? '' :
+  `<svg class="fruit" viewBox="0 0 40 40" aria-hidden="true">${FRUIT[c]}</svg><svg class="ring" viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="20" cy="21" rx="19" ry="6" fill="none" stroke="#fff8" stroke-width="2.5"/></svg>`;
+const tileHtml = (t, pct) => `<div class="tile c${t.c}${t.c === T.STONE ? ' stone' : ''}${t.f ? ' ice' : ''}" id="t${t.id}" style="width:${pct};height:${pct};--c:${COLORS[t.c] || '#999'}"><div class="face">${art(t.c)}</div><div class="frost"></div><div class="pips"></div></div>`;
 function build() {
   const pct = 100 / lv.w;
   let h = '';
@@ -137,7 +149,7 @@ function draw(merges) {
     el.classList.remove('gone');
     el.classList.toggle('ice', !!t.f);
     el.style.transform = `translate(${t.x * 100}%,${t.y * 100}%)`;
-    el.querySelector('.face').innerHTML = t.n > 1 ? '<div class="pips">' + '<span></span>'.repeat(t.n) + '</div>' : '';
+    el.querySelector('.pips').innerHTML = t.n > 1 ? '<span></span>'.repeat(t.n) : '';
   });
   lv.tiles.forEach(t0 => { if (!live.has(t0.id)) $('t' + t0.id).classList.add('gone'); });
   (merges || []).forEach(m => {
@@ -212,6 +224,8 @@ function win() {
   store(); updateHeader();
   $('winStars').innerHTML = [0, 1, 2].map(i => `<span class="${i < s ? '' : 'off'}">★</span>`).join('');
   $('winText').textContent = `${plural(used, 'tilt')} · best possible is ${lv.par}${hinted ? ' · hint used' : ''}`;
+  const fresh = checkUnlocks();
+  if (fresh.length) reward += `<div class="reward">New in your collection: ${fresh.map(esc).join(', ')}<br><button class="pill" data-open="collection" style="margin-top:8px">See collection</button></div>`;
   $('winReward').innerHTML = reward;
   const next = isLevel() ? lv.index + 1 : null;
   $('btnNext').textContent = lv.weekly ? 'Leaderboard' : lv.daily ? 'Calendar' : next < T.LEVELS && levelOpen(next) ? 'Next level' : 'Levels';
@@ -351,6 +365,105 @@ async function loadBoard(wk) {
   }
 }
 
+// ---------- collection: tray skins, tile sets and the sticker book ----------
+// Everything is earned by playing; nothing is bought. `have()` counts progress toward `goal`.
+const worldStars = k => { const w = T.WORLDS[k]; let n = 0; for (let i = w.first; i < w.first + w.count; i++) n += S.stars[i] || 0; return n; };
+const weeksDone = () => Object.values(S.weekly).filter(w => w.best).length;
+const weeklyPars = () => Object.values(S.weekly).filter(w => w.par).length;
+const onTimeDays = () => Object.keys(S.ontime).length;
+function fullWeeks() { // calendar weeks with all 7 dailies finished on the day
+  const weeks = {};
+  Object.keys(S.ontime).forEach(ds => { const k = T.weekKey(parse(ds)); weeks[k] = (weeks[k] || 0) + 1; });
+  return Object.values(weeks).filter(n => n >= 7).length;
+}
+const need = (text, have, goal) => ({ text, have, goal });
+const TRAYS = [
+  { id: 'walnut', name: 'Walnut' },
+  { id: 'maple', name: 'Maple', need: need('Collect 15 stars', totalStars, 15) },
+  { id: 'candy', name: 'Candy stripe', need: need('Reach a 3-day streak', () => S.best, 3) },
+  { id: 'marble', name: 'Marble', need: need('Collect 45 stars', totalStars, 45) },
+  { id: 'neon', name: 'Neon', need: need('Finish a weekly tray', weeksDone, 1) },
+  { id: 'frost', name: 'Ice palace', need: need('Collect 30 stars in the Ice rink', () => worldStars(1), 30) },
+  { id: 'gold', name: 'Gold', need: need('Get all 90 stars in one world', () => Math.max(worldStars(0), worldStars(1)), 90) }
+];
+const TILESETS = [
+  { id: 'candy', name: 'Candy' },
+  { id: 'gems', name: 'Gems', need: need('Collect 30 stars', totalStars, 30) },
+  { id: 'fruit', name: 'Fruit', need: need('Reach a 7-day streak', () => S.best, 7) },
+  { id: 'planets', name: 'Planets', need: need('Match par on 3 weekly trays', weeklyPars, 3) }
+];
+const STICKERS = [
+  { id: 'first', name: 'First tilt', mark: '1', hue: '#ef4b3f', need: need('Finish any level', () => Object.keys(S.stars).length, 1) },
+  { id: 'w0', name: 'Workshop graduate', mark: 'W', hue: '#8a5530', need: need('Finish Workshop level 30', () => S.stars[29] ? 1 : 0, 1) },
+  { id: 'w0m', name: 'Workshop master', mark: '★', hue: '#c96a00', need: need('All 90 stars in the Workshop', () => worldStars(0), 90) },
+  { id: 'ice1', name: 'Ice breaker', mark: '❄', hue: '#5f8fa8', need: need('Finish Ice rink level 1', () => S.stars[30] ? 1 : 0, 1) },
+  { id: 'w1', name: 'Ice rink graduate', mark: 'I', hue: '#2f7dea', need: need('Finish Ice rink level 30', () => S.stars[59] ? 1 : 0, 1) },
+  { id: 'w1m', name: 'Ice rink master', mark: '★', hue: '#1d4a63', need: need('All 90 stars in the Ice rink', () => worldStars(1), 90) },
+  { id: 'd1', name: 'Early bird', mark: 'D', hue: '#17b07c', need: need('Finish a daily tilt on the day', onTimeDays, 1) },
+  { id: 'd7', name: 'Full week', mark: '7', hue: '#0f7a55', need: need('Finish all 7 dailies of a Monday–Sunday week', fullWeeks, 1) },
+  { id: 'wk1', name: 'Weekly finisher', mark: 'T', hue: '#8e5be8', need: need('Finish a weekly tray', weeksDone, 1) },
+  { id: 'wkp', name: 'On par', mark: 'P', hue: '#5b2fb8', need: need('Match par on a weekly tray', weeklyPars, 1) },
+  { id: 'wk5', name: 'Regular', mark: '5', hue: '#b83fa6', need: need('Finish 5 weekly trays', weeksDone, 5) }
+].concat(MILESTONES.map(m => ({ id: 's' + m.d, name: m.badge, mark: String(m.d), hue: '#e2810a', need: need(`Reach a ${m.d}-day streak`, () => S.best, m.d) })));
+const ALL = [['tray', TRAYS], ['tile set', TILESETS], ['sticker', STICKERS]];
+const owned = it => !it.need || it.need.have() >= it.need.goal;
+function checkUnlocks(silent) {
+  const fresh = [];
+  ALL.forEach(([kind, list]) => list.forEach(it => {
+    const k = kind + ':' + it.id;
+    if (it.need && owned(it) && !S.earned[k]) { S.earned[k] = today(); if (!silent) { fresh.push(it.name + ' ' + kind); S.unseen++; } }
+  }));
+  store(); updateBadge();
+  return fresh;
+}
+function updateBadge() { $('colDot').hidden = !S.unseen; }
+function applyLook() {
+  const tray = $('tray');
+  tray.className = tray.className.replace(/\bskin-\S+/g, '').trim() + ' skin-' + S.tray;
+  const g = $('grid'); g.className = 'grid set-' + S.tileset;
+}
+function stickerSvg(st, got) {
+  const pts = [];
+  for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12, r = k % 2 ? 44 : 48; pts.push((50 + r * Math.cos(a)).toFixed(1) + ',' + (50 + r * Math.sin(a)).toFixed(1)); }
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><polygon points="${pts.join(' ')}" fill="${got ? st.hue : 'none'}" stroke="${got ? '#fff' : 'currentColor'}" stroke-width="${got ? 3 : 2}" stroke-dasharray="${got ? '' : '5 5'}"/>` +
+    `<circle cx="50" cy="50" r="31" fill="${got ? '#fff3' : 'none'}" stroke="${got ? '#fffc' : 'currentColor'}" stroke-width="2.5"/>` +
+    `<text x="50" y="${st.mark.length > 2 ? 59 : 62}" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="${st.mark.length > 2 ? 26 : 34}" fill="${got ? '#fff' : 'currentColor'}">${esc(st.mark)}</text></svg>`;
+}
+const miniTray = (skin, set) => `<div class="mini tray skin-${skin}"><div class="grid set-${set}">` +
+  [[0, 0, 0], [1, 1, 0], [2, 0, 1], [3, 1, 1]].map(([c, x, y]) => tileHtml({ id: 'm', c, f: false }, '50%').replace(' id="tm"', '').replace('style="', `style="transform:translate(${x * 100}%,${y * 100}%);`)).join('') + '</div></div>';
+const progress = it => { const h = Math.min(it.need.have(), it.need.goal); return `<div class="bar"><i style="width:${Math.round(h / it.need.goal * 100)}%"></i></div><small>${esc(it.need.text)} · ${h} / ${it.need.goal}</small>`; };
+let colTab = 'trays';
+function openCollection(tab) {
+  if (tab) colTab = tab;
+  checkUnlocks(true); S.unseen = 0; store(); updateBadge();
+  renderCollection(); openSheet('sheetCollection');
+}
+function renderCollection() {
+  document.querySelectorAll('#colTabs [data-t]').forEach(b => b.setAttribute('aria-selected', b.dataset.t === colTab));
+  let h = '';
+  if (colTab === 'trays' || colTab === 'tiles') {
+    const list = colTab === 'trays' ? TRAYS : TILESETS, cur = colTab === 'trays' ? S.tray : S.tileset;
+    const got = list.filter(owned).length;
+    h = `<p>${got} of ${list.length} unlocked</p><div class="items">` + list.map(it => {
+      const have = owned(it), on = it.id === cur;
+      const preview = colTab === 'trays' ? miniTray(it.id, S.tileset) : miniTray(S.tray, it.id);
+      return `<div class="item${have ? '' : ' locked'}">${preview}<b>${esc(it.name)}</b>` +
+        (have ? `<button class="pill${on ? ' go' : ''}" data-use="${it.id}" ${on ? 'aria-pressed="true"' : ''}>${on ? 'In use' : 'Use'}</button>` : progress(it)) + '</div>';
+    }).join('') + '</div>';
+  } else {
+    const got = STICKERS.filter(owned).length;
+    h = `<p>${got} of ${STICKERS.length} stickers</p><div class="book">` + STICKERS.map(st => {
+      const have = owned(st), when = S.earned['sticker:' + st.id];
+      return `<div class="stk${have ? '' : ' locked'}">${stickerSvg(st, have)}<b>${esc(st.name)}</b><small>${have ? (when ? parse(when).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Earned') : esc(st.need.text)}</small></div>`;
+    }).join('') + '</div>';
+    const weeks = Object.keys(S.weekly).filter(k => S.weekly[k].best).sort().reverse();
+    h += '<h3>Weekly tray stamps</h3>' + (weeks.length
+      ? '<div class="stamps">' + weeks.map(k => `<div class="stamp${S.weekly[k].par ? ' par' : ''}"><b>${parse(k).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</b><small>${plural(S.weekly[k].best, 'tilt')}${S.weekly[k].par ? ' · par' : ''}</small></div>`).join('') + '</div>'
+      : '<p style="color:var(--soft)">Finish a weekly tray to get your first stamp.</p>');
+  }
+  $('colBody').innerHTML = h;
+}
+
 // ---------- intro for a new world ----------
 function showIntro() {
   const t = (c, f) => tileHtml({ id: 'demo' + c + (f ? 'f' : ''), c, f }, '64px');
@@ -365,6 +478,15 @@ $('btnUndo').onclick = undo;
 $('btnReset').onclick = restart;
 $('btnHint').onclick = hint;
 $('btnLevels').onclick = openLevels;
+$('btnCollection').onclick = () => openCollection();
+$('btnCloseCollection').onclick = () => closeSheet('sheetCollection');
+$('colTabs').onclick = e => { const b = e.target.closest('[data-t]'); if (b) { colTab = b.dataset.t; renderCollection(); } };
+$('colBody').onclick = e => {
+  const b = e.target.closest('[data-use]'); if (!b) return;
+  if (colTab === 'trays') S.tray = b.dataset.use; else S.tileset = b.dataset.use;
+  store(); applyLook(); renderCollection();
+};
+$('winReward').onclick = e => { if (e.target.closest('[data-open=collection]')) { closeSheet('sheetWin'); openCollection(); } };
 $('btnDailyOpen').onclick = openDaily;
 $('btnWeeklyOpen').onclick = openWeekly;
 $('btnCloseWeekly').onclick = () => closeSheet('sheetWeekly');
@@ -416,6 +538,8 @@ function start(data) {
   if (data && data.S) { S = data.S; fill(); }
   const saved = applyFreezes();
   if (saved) setTimeout(() => toast('Streak saved! ' + plural(saved, 'freeze') + ' used'), 300);
+  if (!S.earned._init) { S.best = Math.max(S.best, streak()); checkUnlocks(true); S.earned._init = 1; store(); }
+  updateBadge();
   load(Math.min(S.cur || 0, T.LEVELS - 1));
   if (!S.ontime[today()]) note('Today’s daily tilt is waiting. Tap the flame.');
 }
