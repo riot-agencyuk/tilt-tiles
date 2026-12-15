@@ -54,3 +54,6 @@ Open `index.html` in a browser, or install the phone apps (see [TESTING.md](TEST
 3. Pipe Garden
 4. Balance Scales
 5. Shade the Map
+
+## Website
+`website/` holds the public site: home page, help & support, and privacy policy. `npm run site` builds it into `site/` with the game at `/play/`. The **Website (GitHub Pages)** workflow publishes it to https://riot-agencyuk.github.io/tilt-tiles/ (one-time setup: Settings › Pages › Source: GitHub Actions). The contact email is set in `tools/build-site.js`.

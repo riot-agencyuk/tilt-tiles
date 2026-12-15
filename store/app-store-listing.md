@@ -9,14 +9,15 @@ The same text works for Google Play (short description = the subtitle line plus 
 - **Primary category:** Games → **Puzzle**. Secondary: Games → **Family** (optional)
 - **Content rights:** No, it does not contain third-party content
 - **Age rating:** answer **None / No** to every question → **4+** (no ads, no purchases, no chat, no web browsing)
-- **Privacy Policy URL:** the address where `privacy-policy.html` is published (for example GitHub Pages)
+- **Privacy Policy URL:** `https://riot-agencyuk.github.io/tilt-tiles/privacy-policy.html`
 
 ## Version 1.0
 - **Promotional text** (170):
   `Tip your phone and every tile slides. Merge each colour into one tile in as few tilts as you can. New daily puzzle every day and a weekly challenge!`
 - **Keywords** (100, commas, no spaces; words already in the name are left out):
   `puzzle,slide,merge,colour,color,brain,logic,daily,maze,ice,relax,casual,gyro,motion,board,blocks`
-- **Support URL:** the repository's GitHub Pages address, or the same page as the privacy policy
+- **Support URL:** `https://riot-agencyuk.github.io/tilt-tiles/support.html`
+- **Marketing URL:** `https://riot-agencyuk.github.io/tilt-tiles/`
 - **Copyright:** `2026` followed by your name, as on Tenfold
 - **Screenshots:** `store/screenshots/iphone-1.png` … `iphone-5.png` (6.9" iPhone, in order)
 

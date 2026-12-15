@@ -5,6 +5,7 @@
   "description": "Tilt Tiles: tilt the tray, slide and merge coloured tiles",
   "scripts": {
     "build": "node tools/build-www.js",
+    "site": "node tools/build-www.js && node tools/build-site.js",
     "simulate": "node tools/simulate.js",
     "levels": "node tools/build-levels.js",
     "sync": "npm run build && npx cap sync",
